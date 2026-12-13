@@ -21,11 +21,12 @@ import { diagnoseAnchors, repairAnchors } from './business/anchors.mjs';
 import { backupUsage, pruneBackups } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
+import { checkForUpdate, startInstall, updateSnapshot } from './business/update.mjs';
 import { scoreReply, verdictLine, VERDICT_LABEL } from './business/armor-score.mjs';
 import {
   archiveList, archiveRestore, archiveState, audit, auditList, dataDirs, diffArchive, event, events,
   processAction, quarantineAll, quarantineFinding, quarantineList, quarantineRestore,
-  scanForeignArmor, selfCheck, updateStatus, applyUpdate, verifyHistory,
+  scanForeignArmor, selfCheck, verifyHistory,
 } from './business/control.mjs';
 import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from './business/jobs.mjs';
 import { toMarkdown } from './business/report.mjs';
@@ -66,6 +67,8 @@ export function createConsoleServer(opts = {}) {
   const port = Number(opts.port) || PORT;
   let onExit = opts.onExit || null;
   const readOnlyMode = opts.readOnly && typeof opts.readOnly === 'object' ? opts.readOnly : null;
+  
+  const relaunchArgs = typeof opts.relaunchArgs === 'function' ? opts.relaunchArgs : () => [];
 
   function html(res, file) {
     const body = renderPage(file, token);
@@ -343,11 +346,24 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req);
       return sendJson(res, await guard(() => processAction(body.action)));
     }
-    if (pathname === '/api/update/status' && method === 'GET') return sendJson(res, updateStatus());
-    if (pathname === '/api/update/check' && method === 'POST') return sendJson(res, updateStatus());
+    if (pathname === '/api/update/status' && method === 'GET') return sendJson(res, updateSnapshot());
+    if (pathname === '/api/update/check' && method === 'POST') {
+      const snap = await guard(() => checkForUpdate());
+      audit('update-check', { latest: snap.latest, available: snap.available, error: snap.error || null });
+      if (snap.available) event('update', `发现新版本 v${snap.latest}`, 'info');
+      return sendJson(res, snap);
+    }
     if (pathname === '/api/update/apply' && method === 'POST') {
-      try { return sendJson(res, applyUpdate()); }
-      catch (error) { throw new HttpError(409, error.message, 'UPDATE_UNAVAILABLE'); }
+      const body = await readJson(req).catch(() => ({}));
+      const snap = await guard(() => startInstall({
+        dryRun: Boolean(body.dryRun),
+        args: relaunchArgs(),
+        
+        onReady: () => setTimeout(() => { try { onExit && onExit(); } catch { } }, 1200),
+      }));
+      audit('update-apply', { latest: snap.latest, dryRun: Boolean(body.dryRun), phase: snap.phase });
+      event('update', `开始安装 v${snap.latest}`, 'warn');
+      return sendJson(res, snap);
     }
 
     

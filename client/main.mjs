@@ -12,11 +12,12 @@ import { status as localStatus } from './license-client.mjs';
 import * as guard from './guard.mjs';
 import { createConsoleServer } from './console-server.mjs';
 import { evaluateGate, diagnose } from './gate.mjs';
-import { IS_SEA } from './runtime.mjs';
+import { IS_SEA, exePath } from './runtime.mjs';
 import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './business/update.mjs';
 
 
 function logLine(msg) {
@@ -82,6 +83,9 @@ export async function bootstrap(opts = {}) {
       `另一个实例正在使用本状态目录（PID ${instance.pid}）。从托盘图标打开已有窗口，或结束该进程后再启动。`,
     );
   }
+  
+  const cleaned = cleanupUpdateArtifacts();
+  if (cleaned.removed.length) logLine(`清理更新残留 ${cleaned.removed.length} 项`);
   logLine(`启动 product=${PRODUCT} home=${stateDir()}`);
 
   
@@ -103,7 +107,13 @@ export async function bootstrap(opts = {}) {
   if (readOnly) logLine(`进入只读降级：${readOnly.reason} — ${readOnly.detail}`);
 
   
-  const consoleSrv = createConsoleServer({ port: opts.port || undefined, readOnly });
+  
+  let relaunchArgs = [];
+  const consoleSrv = createConsoleServer({
+    port: opts.port || undefined,
+    readOnly,
+    relaunchArgs: () => relaunchArgs,
+  });
   let url;
   try {
     url = await consoleSrv.listen();
@@ -113,6 +123,8 @@ export async function bootstrap(opts = {}) {
     }
     return die('控制台启动失败', err.message);
   }
+  if (opts.port) relaunchArgs = ['--port', String(consoleSrv.port)];
+  if (opts.openBrowser === false) relaunchArgs.push('--no-browser');
 
   
   try {
@@ -136,11 +148,11 @@ export async function bootstrap(opts = {}) {
     const wdArgs = IS_SEA
       ? ['--watchdog', '--parent', String(process.pid)]
       : [path.join(process.cwd(), 'client', 'watchdog-entry.mjs'), '--parent', String(process.pid)];
-    const wd = spawn(process.execPath, wdArgs, {
+    const wd = spawn(exePath(), wdArgs, {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
-      cwd: IS_SEA ? path.dirname(process.execPath) : process.cwd(),
+      cwd: IS_SEA ? path.dirname(exePath()) : process.cwd(),
     });
     wd.unref();
     logLine(`watchdog 已启动 pid=${wd.pid} mode=${IS_SEA ? 'sea' : 'source'}`);
@@ -151,7 +163,7 @@ export async function bootstrap(opts = {}) {
   
   if (IS_SEA && opts.openBrowser !== false) {
     startTray({
-      exePath: process.execPath,
+      exePath: exePath(),
       baseUrl: base,
       url: consoleUrl,
       token: consoleSrv.token,
@@ -191,6 +203,39 @@ export async function bootstrap(opts = {}) {
 }
 
 
+function launch(argv) {
+  const bootstrapOptions = {};
+  const portIndex = argv.indexOf('--port');
+  if (portIndex >= 0) bootstrapOptions.port = Number(argv[portIndex + 1]);
+  if (argv.includes('--no-browser')) bootstrapOptions.openBrowser = false;
+  
+  if (process.env.SAW_NO_BROWSER === '1') bootstrapOptions.openBrowser = false;
+  if (argv.includes('--strict')) bootstrapOptions.strictAntidebug = true;
+  if (argv.includes('--reset-clock')) bootstrapOptions.resetClock = true;
+  if (argv.includes('--rebind')) bootstrapOptions.rebind = true;
+  bootstrap(bootstrapOptions).then((r) => {
+    if (!r.ok) {
+      console.error(`\n启动中止：${r.reason}`);
+      if (r.detail) console.error(`原因：${r.detail}`);
+      console.error('\n处置：');
+      console.error('  - 锁定问题：确认没有杀毒软件隔离过文件');
+      console.error('  - 完整性：重新安装本程序');
+      console.error('  - 时间：把系统时间校准后加 --reset-clock 重启一次');
+      console.error('  - 换硬件/克隆虚机：加 --rebind 重绑本机一次');
+      console.error('  - 拿不准：先跑 --diagnose 导出脱敏报告');
+      process.exit(1);
+    }
+    console.log(`\nWeb 控制台已就绪 ${r.url}`);
+    console.log(`浏览器链接: ${r.consoleUrl}`);
+    console.log('浏览器未自动打开时，复制上面的完整链接。');
+    if (r.readOnly) {
+      console.log(`\n⚠ 只读降级：${r.readOnly.reason}`);
+      console.log(`  ${r.readOnly.detail}`);
+    }
+  });
+}
+
+
 const isEntry = IS_SEA
   
   || globalThis.__SAW_ENTRY__ === true
@@ -217,6 +262,15 @@ if (isEntry) {
     process.argv = [process.execPath, script, ...argv.slice(2)];
     import(pathToFileURL(script).href).catch((err) => {
       console.error(`工具执行失败：${err.stack || err.message}`);
+      process.exit(1);
+    });
+  } else if (argv.includes('--check-update')) {
+    
+    checkForUpdate().then((snap) => {
+      console.log(JSON.stringify(snap, null, 2));
+      process.exit(snap.phase === 'error' ? 1 : 0);
+    }).catch((err) => {
+      console.error(`检查更新失败：${err?.message || err}`);
       process.exit(1);
     });
   } else if (argv.includes('--status')) {
@@ -257,33 +311,24 @@ if (isEntry) {
       console.error(`诊断失败：${err?.message || err}`);
       process.exit(3);
     });
+  } else if (argv[0] === '--apply-update') {
+    
+    const target = argv[1];
+    const parentPid = Number(argv[2]) || 0;
+    const sep = argv.indexOf('--');
+    const rest = sep >= 0 ? argv.slice(sep + 1) : [];
+    applyTakeover({ target, parentPid })
+      .then(() => {
+        logLine(`更新接管完成，继续启动 ${target}`);
+        launch(rest);
+      })
+      .catch((err) => {
+        logLine(`更新接管失败：${err?.message || err}`);
+        console.error(`更新接管失败：${err?.message || err}`);
+        console.error('原程序未被替换，重新双击原程序即可继续使用。');
+        process.exit(3);
+      });
   } else {
-    const bootstrapOptions = {};
-    const portIndex = argv.indexOf('--port');
-    if (portIndex >= 0) bootstrapOptions.port = Number(argv[portIndex + 1]);
-    if (argv.includes('--no-browser')) bootstrapOptions.openBrowser = false;
-    if (argv.includes('--strict')) bootstrapOptions.strictAntidebug = true;
-    if (argv.includes('--reset-clock')) bootstrapOptions.resetClock = true;
-    if (argv.includes('--rebind')) bootstrapOptions.rebind = true;
-    bootstrap(bootstrapOptions).then((r) => {
-      if (!r.ok) {
-        console.error(`\n启动中止：${r.reason}`);
-        if (r.detail) console.error(`原因：${r.detail}`);
-        console.error('\n处置：');
-        console.error('  - 锁定问题：确认没有杀毒软件隔离过文件');
-        console.error('  - 完整性：重新安装本程序');
-        console.error('  - 时间：把系统时间校准后加 --reset-clock 重启一次');
-        console.error('  - 换硬件/克隆虚机：加 --rebind 重绑本机一次');
-        console.error('  - 拿不准：先跑 --diagnose 导出脱敏报告');
-        process.exit(1);
-      }
-      console.log(`\nWeb 控制台已就绪 ${r.url}`);
-      console.log(`浏览器链接: ${r.consoleUrl}`);
-      console.log('浏览器未自动打开时，复制上面的完整链接。');
-      if (r.readOnly) {
-        console.log(`\n⚠ 只读降级：${r.readOnly.reason}`);
-        console.log(`  ${r.readOnly.detail}`);
-      }
-    });
+    launch(argv);
   }
 }

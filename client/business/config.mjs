@@ -12,7 +12,7 @@ export const PRODUCT_TITLE = 'WorkBuddy Prompt Suite';
 
 
 
-const SOURCE_VERSION = '0.4.6';
+const SOURCE_VERSION = '0.4.7';
 function injectedVersion() {
   
   if (typeof __SAW_VERSION__ !== 'undefined') return __SAW_VERSION__;

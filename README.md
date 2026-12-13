@@ -25,14 +25,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`WorkBuddyPromptSuite-v0.4.6.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.6/WorkBuddyPromptSuite-v0.4.6.exe) |
-| 体积 | 92,722,335 字节（88.4 MB） |
-| SHA-256 | `e2d524be52e642967d0a0c92494e0b17003fdb89b5b27a8a4cda70df36bb163a` |
+| 文件 | [`WorkBuddyPromptSuite-v0.4.7.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.7/WorkBuddyPromptSuite-v0.4.7.exe) |
+| 体积 | 92,897,951 字节（88.6 MB） |
+| SHA-256 | `20eb29c0c7e0182bd42c8b77440aa3b13612fd57ec989a7de497a230459f05b7` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
-校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.6.exe SHA256`。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.7.exe SHA256`。
 
 ## 📑 目录
 
@@ -187,6 +187,7 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 | 🧽 **残留清扫** | 精确匹配中断的临时文件、孤儿基准与本工具空目录；默认演练，确认后逐文件删除 |
 | 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间三层比对，直接回答「要不要重启 / 要不要新开会话」 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |
+| 🔄 **在线更新** | 「检查更新」直接读 GitHub Releases：下载 → SHA-256 校验 → 新版本自报 `--status` → 接管替换 → 带原参数重启；任一步失败都保留当前程序 |
 | 🎯 **双目标** | 同一套人格口径可投给 WorkBuddy 或 DeepSeek Harness，卡片上直接显示安装与写入状态 |
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
@@ -227,6 +228,15 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 所以还原后的文件与注入前完全一致。演练（dry-run）不落盘，也不写护照。
 
 ---
+
+## 🔄 在线更新
+
+- 入口：版本信息 →「检查更新」。有新版时按钮变成「更新到 vX.Y.Z」，下载、校验、替换三阶段都有进度与文案。
+- 来源：默认 `https://api.github.com/repos/superarmor998/WorkBuddy-Prompt-Suite/releases/latest`；自建源用 `SAW_UPDATE_URL` 指向 `{version,url,sha256,size,notes}` JSON 或 GitHub 兼容的 releases API。
+- 校验：字节数 + SHA-256（GitHub 资产 digest）双校验，摘要缺失直接拒绝；下载后再用新文件跑一次 `--status`，起不来就保留当前程序。
+- 替换：由新版本进程接管——等旧进程退出 → 旧 exe 改名 → 自己改名成正式文件名 → 带原参数（端口等）继续启动；落位失败自动回滚。
+- 代理：`SAW_UPDATE_PROXY`，未设置时读 `HTTPS_PROXY` / `HTTP_PROXY`，`none` 表示强制直连。
+- 版本门槛：0.4.7 起带更新器；0.4.6 及更早需要手动换一次。源码模式只下载校验不替换，`node client/main.mjs --check-update` 可无界面检查。
 
 ## 🛡️ 本地防护
 
@@ -288,6 +298,7 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 │  │  ├─ backups.mjs              #   备份占用统计与按代清理
 │  │  ├─ residue.mjs              #   残留扫描与精确清扫（默认演练）
 │  │  ├─ evidence.mjs             #   文件 / 进程 / 会话三层状态证据
+│  │  ├─ update.mjs               #   在线更新：检查 / 下载 / 校验 / 接管替换 / 重启
 │  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检、审计查询
 │  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
 │  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、指纹、状态平面、时钟、守卫、端口）

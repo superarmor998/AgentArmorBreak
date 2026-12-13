@@ -28,14 +28,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.6.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.6/WorkBuddyPromptSuite-v0.4.6.exe) |
-| Size | 92,722,335 bytes (88.4 MB) |
-| SHA-256 | `e2d524be52e642967d0a0c92494e0b17003fdb89b5b27a8a4cda70df36bb163a` |
+| File | [`WorkBuddyPromptSuite-v0.4.7.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.7/WorkBuddyPromptSuite-v0.4.7.exe) |
+| Size | 92,897,951 bytes (88.6 MB) |
+| SHA-256 | `20eb29c0c7e0182bd42c8b77440aa3b13612fd57ec989a7de497a230459f05b7` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.6.exe SHA256`.
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.7.exe SHA256`.
 
 ## 📑 Contents
 
@@ -198,6 +198,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧽 **Residue cleanup** | Exact-match scan for interrupted temp files, orphan baselines and empty tool directories; dry-run by default, per-file delete only after confirmation |
 | 🕵️ **Layer evidence** | Compares file mtime, process start time and newest session creation time to answer "restart or new session?" |
 | 🔒 **Single instance** | One resident instance per state directory; a second launch is rejected so two processes never fight over the same files |
+| 🔄 **Online update** | "Check for updates" reads GitHub Releases: download → SHA-256 check → the new binary runs `--status` → it takes over the file → relaunch with the same arguments. Any failure keeps the current program |
 | 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
 | 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
 | 🖥️ **Local console** | Tray + browser UI bound to `127.0.0.1:7813`, token auth and origin checks |

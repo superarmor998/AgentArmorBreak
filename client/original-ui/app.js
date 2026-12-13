@@ -1020,6 +1020,90 @@
     }
   }
 
+  
+  let updateTimer = null;
+
+  function fmtBytes(n) {
+    if (!n) return '—';
+    return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1024).toFixed(0)} KB`;
+  }
+
+  function renderUpdate(s) {
+    state.update = s;
+    const phase = s.phase || 'idle';
+    const bar = $('upd-bar');
+    const pct = s.progress && s.progress.total
+      ? Math.min(100, Math.round((s.progress.received / s.progress.total) * 100))
+      : 0;
+    if (bar) {
+      bar.hidden = phase !== 'downloading';
+      bar.value = pct;
+    }
+    if (phase === 'downloading') {
+      setText('upd-state', `v${s.current} · 正在下载 v${s.latest} ${pct}%（${fmtBytes(s.progress?.received)} / ${fmtBytes(s.progress?.total)}）`);
+    } else if (phase === 'checking') {
+      setText('upd-state', `v${s.current} · 正在检查更新…`);
+    } else if (phase === 'verifying') {
+      setText('upd-state', `v${s.current} · 校验下载内容…`);
+    } else if (phase === 'applying') {
+      setText('upd-state', `v${s.current} · 正在替换并重启…`);
+    } else if (phase === 'error') {
+      setText('upd-state', `v${s.current} · ${s.error || '更新失败'}`);
+    } else if (phase === 'ready') {
+      setText('upd-state', `v${s.current} · 更新包已就绪`);
+    } else {
+      setText('upd-state', `v${s.current} · ${s.message || ''}`);
+    }
+
+    const applyBtn = $('upd-apply');
+    if (applyBtn) {
+      applyBtn.disabled = !s.available || phase === 'error' || ['checking', 'downloading', 'verifying', 'applying'].includes(phase);
+      applyBtn.textContent = s.available ? `更新到 v${s.latest}` : '下载并重启';
+    }
+
+    const note = [];
+    if (s.latest) note.push(`最新 v${s.latest}${s.available ? '' : '（已是最新）'}`);
+    if (s.asset?.size) note.push(fmtBytes(s.asset.size));
+    if (s.asset?.sha256) note.push(`sha256 ${s.asset.sha256.slice(0, 12)}…`);
+    if (s.checkedAt) note.push(`检查于 ${fmtDateTime(s.checkedAt)}`);
+    if (s.mode === 'source') note.push('源码模式只下载校验，不替换');
+    if (s.proxy === 'configured') note.push('走代理');
+    if (s.error) note.push(s.error);
+    setText('upd-note', note.join(' · ') || '更新源：GitHub Releases。下载后校验 SHA-256，替换后自动重启。');
+
+    const chip = $('lic-state');
+    if (chip) {
+      chip.textContent = s.available ? '有新版' : '就绪';
+      chip.dataset.tone = s.available ? 'warn' : 'info';
+    }
+  }
+
+  async function loadUpdate() {
+    const s = await api('/update/status');
+    renderUpdate(s);
+    if (['downloading', 'checking', 'verifying'].includes(s.phase)) startUpdatePoll();
+  }
+
+  function startUpdatePoll() {
+    if (updateTimer) return;
+    updateTimer = setInterval(async () => {
+      try {
+        const s = await api('/update/status');
+        renderUpdate(s);
+        if (!['downloading', 'checking', 'verifying'].includes(s.phase)) {
+          clearInterval(updateTimer);
+          updateTimer = null;
+          if (s.phase === 'applying') toast('正在退出并替换程序，新版本会自动打开');
+          if (s.phase === 'ready') toast('更新包已下载并校验完成');
+          if (s.phase === 'error') toast(s.error || '更新失败', true);
+        }
+      } catch {
+        clearInterval(updateTimer);
+        updateTimer = null;
+      }
+    }, 800);
+  }
+
   function bind() {
     $('quick-mount').onclick = mount;
     $('act-mount').onclick = mount;
@@ -1136,20 +1220,35 @@
     $('diff-memory').onclick = () => showDiff('memory');
 
     $('upd-check').onclick = async () => {
+      setBusy($('upd-check'), true);
       try {
         const result = await post('/update/check');
-        setText('upd-state', `v${result.version} · ${result.message}`);
-        $('upd-apply').disabled = !result.available;
+        renderUpdate(result);
+        if (result.phase === 'error') toast(result.error || '检查更新失败', true);
+        else toast(result.available ? `发现新版本 v${result.latest}` : '已是最新版本');
       } catch (error) {
         toast(error.message, true);
+      } finally {
+        setBusy($('upd-check'), false);
       }
     };
     $('upd-apply').onclick = async () => {
+      const current = state.update || {};
+      const ok = await confirmDialog({
+        title: '下载并重启？',
+        message: `将下载 v${current.latest || '新版本'}（${fmtBytes(current.asset?.size)}），校验 SHA-256 后替换当前程序并自动重启。`,
+        confirmText: '下载并重启',
+      });
+      if (!ok) return;
+      setBusy($('upd-apply'), true);
       try {
-        await post('/update/apply');
-        toast('已更新');
+        const result = await post('/update/apply');
+        renderUpdate(result);
+        startUpdatePoll();
       } catch (error) {
         toast(error.message, true);
+      } finally {
+        setBusy($('upd-apply'), false);
       }
     };
 
@@ -1209,6 +1308,7 @@
     try {
       await Promise.all([loadInfo(), loadInjectTargets(), loadStatus(), loadEvents(), loadArmor(), loadMode()]);
       loadGuard();
+      loadUpdate().catch(() => {});
       
       if (document.body.dataset.readonly === '1') runDoctor();
       

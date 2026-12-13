@@ -46,7 +46,21 @@ export const IS_SEA = (() => {
 })();
 
 export function runtimeDir() {
-  return IS_SEA ? path.dirname(process.execPath) : selfDir();
+  return IS_SEA ? path.dirname(exePath()) : selfDir();
+}
+
+
+
+
+
+
+
+export function exePath() {
+  return process.env.SAW_EXE_OVERRIDE || process.execPath;
+}
+
+export function setExeOverride(file) {
+  if (file) process.env.SAW_EXE_OVERRIDE = file;
 }
 
 
@@ -56,7 +70,7 @@ export function runtimeDir() {
 
 
 export function manifestRoot() {
-  if (IS_SEA) return path.dirname(process.execPath);
+  if (IS_SEA) return path.dirname(exePath());
   const start = selfDir();
   let dir = start;
   for (let i = 0; i < 6; i += 1) {

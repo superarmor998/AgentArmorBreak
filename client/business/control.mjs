@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { LIMITS, STATE_DIR, VERSION, WORKBUDDY_HOME } from './config.mjs';
+import { LIMITS, STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { publish } from './bus.mjs';
 import { processIds, personalDir } from './injector.mjs';
 import { RULE_FILES } from './rules-content.mjs';
@@ -440,18 +440,4 @@ export async function processAction(action) {
   audit('process', { action, before: before.map(item => item.pid) });
   await new Promise(resolve => setTimeout(resolve, 400));
   return { success: true, action, processes: workBuddyProcesses() };
-}
-
-export function updateStatus() {
-  return {
-    version: VERSION,
-    latest: VERSION,
-    available: false,
-    channel: 'local',
-    message: '本地稳定版，未配置更新源',
-  };
-}
-
-export function applyUpdate() {
-  throw new Error('未配置更新源，拒绝覆盖当前程序');
 }
