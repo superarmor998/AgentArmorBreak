@@ -187,6 +187,10 @@
                   <p class="meta-label">附加加载点</p>
                   <p class="meta-value" id="tracks" style="font-size:11px">—</p>
                 </div>
+                <div class="meta-item wide">
+                  <p class="meta-label">生效前提（文件 / 进程 / 会话）</p>
+                  <p class="meta-value" id="evidence" style="font-size:11px">—</p>
+                </div>
               </div>
               <div class="btn-row">
                 <button class="btn tiny" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="13"></span>演练</button>
@@ -194,6 +198,21 @@
               </div>
               <p class="section-note">记忆层追加写入，不覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
             </div>
+          </div>
+
+          <div class="maint-box" id="maint-box">
+            <p class="section-note">维护：备份占用、锚点重钉与残留清扫。清扫与重钉默认只演练，再点一次才落盘；原始基准不动。</p>
+            <div class="btn-row">
+              <button class="btn tiny" id="maint-usage" type="button"><span data-icon="database" data-size="13"></span>备份占用</button>
+              <button class="btn tiny" id="maint-prune" type="button"><span data-icon="trash" data-size="13"></span>清理旧备份</button>
+              <button class="btn tiny" id="maint-anchors" type="button"><span data-icon="radar" data-size="13"></span>锚点诊断</button>
+              <button class="btn tiny" id="maint-residue" type="button"><span data-icon="search" data-size="13"></span>残留扫描</button>
+            </div>
+            <p class="section-note mono" id="maint-out" style="white-space:pre-wrap">—</p>
+            <details class="audit-box">
+              <summary><span class="section-note">最近动作（审计记录）</span></summary>
+              <ul class="audit-list" id="audit-list"><li class="empty-state">—</li></ul>
+            </details>
           </div>
 
           <div class="foreign-report" id="foreign-report" hidden>

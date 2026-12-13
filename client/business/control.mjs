@@ -46,6 +46,24 @@ export function audit(action, detail = {}) {
   } catch {}
 }
 
+
+
+export function auditList(limit = 100) {
+  const n = Math.max(1, Math.min(Number(limit) || 100, 500));
+  const read = (file) => {
+    try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { return []; }
+  };
+  const lines = [...read(`${AUDIT}.1`), ...read(AUDIT)].slice(-Math.max(n * 2, n + 20));
+  const items = [];
+  for (const line of lines) {
+    try {
+      const item = JSON.parse(line);
+      if (item && typeof item === 'object' && item.action) items.push(item);
+    } catch { }
+  }
+  return items.slice(-n).reverse();
+}
+
 export function event(type, message, tone = 'info') {
   let list = [];
   try { list = JSON.parse(fs.readFileSync(EVENTS, 'utf8')); } catch {}
@@ -215,7 +233,7 @@ export function quarantineRestore(id) {
   return { success: true, id, restored: target };
 }
 
-function collect(root, current, out) {
+function walkFiles(root, current, out) {
   if (!fs.existsSync(current)) return;
   let names;
   try { names = fs.readdirSync(current); } catch { return; }
@@ -225,7 +243,7 @@ function collect(root, current, out) {
     let stat;
     try { stat = fs.lstatSync(item); } catch { continue; }
     if (stat.isSymbolicLink()) continue;
-    if (stat.isDirectory()) collect(root, item, out);
+    if (stat.isDirectory()) walkFiles(root, item, out);
     else if (stat.isFile() && stat.size <= LIMITS.archiveFileBytes) out.push({ root, path: item });
   }
 }
@@ -236,7 +254,7 @@ export function archiveState(label = 'manual') {
   const dir = path.join(ARCHIVE, id);
   ensure(dir);
   const files = [];
-  collect(WORKBUDDY_HOME, path.join(WORKBUDDY_HOME, 'rules'), files);
+  walkFiles(WORKBUDDY_HOME, path.join(WORKBUDDY_HOME, 'rules'), files);
   const personal = personalDir();
   if (personal) {
     for (const rel of ['SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md']) {
@@ -273,7 +291,7 @@ export function archiveList() {
     .map(id => {
       const dir = path.join(ARCHIVE, id);
       const files = [];
-      collect(dir, dir, files);
+      walkFiles(dir, dir, files);
       let meta = {};
       try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch {}
       return {
@@ -317,7 +335,7 @@ export function archiveRestore(id) {
   const dir = path.join(ARCHIVE, id);
   if (!fs.existsSync(dir)) throw new Error('存档不存在');
   const files = [];
-  collect(dir, dir, files);
+  walkFiles(dir, dir, files);
   const home = path.resolve(WORKBUDDY_HOME);
   const restored = [];
   for (const item of files) {

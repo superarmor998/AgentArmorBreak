@@ -1,16 +1,9 @@
-
-
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { nowSec } from '../shared/crypto.mjs';
 import { APP_DIR_NAME } from './config.mjs';
-
-
-
-
-
 
 export const GUARD_SALT = 'wb-prompt-suite-guard-v1';
 
@@ -36,6 +29,7 @@ export const files = {
   mode: () => path.join(stateDir(), 'mode.json'),
   consoleToken: () => path.join(stateDir(), 'console-token.txt'),
   termsAck: () => path.join(stateDir(), 'terms-ack.json'),
+  
   launchLog: () => path.join(stateDir(), '启动日志.txt'),
   auditDir: () => path.join(stateDir(), 'audit'),
 };
@@ -44,8 +38,6 @@ export function ensureStateDir() {
   fs.mkdirSync(stateDir(), { recursive: true });
   return stateDir();
 }
-
-
 
 export function appendAudit(entry) {
   try {

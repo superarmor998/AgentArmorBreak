@@ -1,12 +1,3 @@
-
-
-
-
-
-
-
-
-
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,9 +17,13 @@ import { TERMS_TEXT, TERMS_VERSION } from './terms.mjs';
 import {
   buildPlan, getInjectionStatus, injectLayer, passportState, restoreLayer, targetList,
 } from './business/injector.mjs';
+import { diagnoseAnchors, repairAnchors } from './business/anchors.mjs';
+import { backupUsage, pruneBackups } from './business/backups.mjs';
+import { purgeResidue, scanResidue } from './business/residue.mjs';
+import { injectionEvidence } from './business/evidence.mjs';
 import { scoreReply, verdictLine, VERDICT_LABEL } from './business/armor-score.mjs';
 import {
-  archiveList, archiveRestore, archiveState, audit, dataDirs, diffArchive, event, events,
+  archiveList, archiveRestore, archiveState, audit, auditList, dataDirs, diffArchive, event, events,
   processAction, quarantineAll, quarantineFinding, quarantineList, quarantineRestore,
   scanForeignArmor, selfCheck, updateStatus, applyUpdate, verifyHistory,
 } from './business/control.mjs';
@@ -40,7 +35,6 @@ import { isLevel, levelState, setLevel, LEVELS } from './business/mode.mjs';
 import { BUILTIN_MANIFEST } from './attest.mjs';
 import { runtimeDir, IS_SEA } from './runtime.mjs';
 import { ORIGINAL_ASSETS } from './original-assets.mjs';
-
 
 globalThis.__SAW_ASSET__ = (rel) => {
   const value = ORIGINAL_ASSETS[rel];
@@ -206,8 +200,9 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/terms/ack' && method === 'POST') {
       const body = await readJson(req).catch(() => ({}));
-      const st = ackTerms(body.confirmation || '我已经了解服务条款内容');
+      const st = ackTerms(body.confirmation || '我已了解免责声明');
       audit('terms-ack', { version: TERMS_VERSION });
+      
       return sendJson(res, st);
     }
 
@@ -235,7 +230,10 @@ export function createConsoleServer(opts = {}) {
       const dryRun = Boolean(body.dryRun);
       const result = await guard(() => injectLayer(body.layer || 'all', body.content, { target, dryRun }));
       if (!dryRun) event('inject', `注入完成（${result.target}）：${result.changed.length} 个文件`, 'ok');
-      audit('inject', { target, layer: body.layer || 'all', dryRun, files: result.changed });
+      if (!dryRun && result.dirty?.length) {
+        event('inject', `${result.dirty.length} 个文件没有官方原版基准，已标记为不可精确还原`, 'warn');
+      }
+      audit('inject', { target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [] });
       return sendJson(res, result);
     }
     if (pathname === '/api/injection/restore' && method === 'POST') {
@@ -244,8 +242,69 @@ export function createConsoleServer(opts = {}) {
       const dryRun = Boolean(body.dryRun);
       const result = await guard(() => restoreLayer(body.layer || 'all', { target, dryRun }));
       if (!dryRun) event('restore', `还原（${result.target}）${result.restored.length + result.stripped.length} 个文件`, 'warn');
-      audit('restore', { target, layer: body.layer || 'all', dryRun, files: [...result.restored, ...result.stripped] });
+      if (!dryRun && result.dirty?.length) {
+        event('restore', `${result.dirty.length} 个文件缺少官方原版基准，只能清掉本工具内容`, 'error');
+      }
+      audit('restore', { target, layer: body.layer || 'all', dryRun, files: [...result.restored, ...result.stripped], dirty: result.dirty || [] });
       return sendJson(res, result);
+    }
+
+    
+    
+    if (pathname === '/api/evidence' && method === 'GET') {
+      return sendJson(res, await guard(() => injectionEvidence(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/anchors/diagnose' && method === 'GET') {
+      return sendJson(res, await guard(() => diagnoseAnchors(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/anchors/repair' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      const apply = Boolean(body.apply);
+      const result = await guard(() => repairAnchors({ target, apply }));
+      audit('anchor-repair', { target, apply, files: result.repaired.map(item => item.rel), remaining: result.remaining });
+      if (apply && result.repaired.length) {
+        event('anchor', `锚点重钉：清理 ${result.repaired.length} 个文件`, 'warn');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/housekeeping/backups' && method === 'GET') {
+      return sendJson(res, await guard(() => backupUsage()));
+    }
+    if (pathname === '/api/housekeeping/prune' && method === 'POST') {
+      const body = await readJson(req);
+      const apply = Boolean(body.apply);
+      const result = await guard(() => pruneBackups({
+        target: body.target || 'all',
+        keep: body.keep,
+        historyKeep: body.historyKeep,
+        apply,
+      }));
+      audit('backup-prune', { apply, keep: result.keep, freedBytes: result.freedBytes, deleted: result.targets.reduce((n, t) => n + t.deleted.length, 0) });
+      if (apply && result.freedBytes) {
+        event('prune', `清理旧备份，释放 ${(result.freedBytes / 1024 / 1024).toFixed(1)} MB`, 'info');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/housekeeping/residue' && method === 'GET') {
+      return sendJson(res, await guard(() => scanResidue({ target: url.searchParams.get('target') || 'all' })));
+    }
+    if (pathname === '/api/housekeeping/residue' && method === 'POST') {
+      const body = await readJson(req);
+      const apply = Boolean(body.apply);
+      const result = await guard(() => purgeResidue({
+        target: body.target || 'all',
+        kinds: body.kinds,
+        apply,
+      }));
+      audit('residue-purge', { apply, purged: result.purged.map(item => item.path), failed: result.failed.length, freedBytes: result.freedBytes });
+      if (apply && result.purged.length) {
+        event('residue', `残留清扫：${result.purged.length} 项`, 'warn');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/audit' && method === 'GET') {
+      return sendJson(res, { items: auditList(Number(url.searchParams.get('limit')) || 100) });
     }
 
     

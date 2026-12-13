@@ -61,6 +61,16 @@ function resolveFile(target, root, rel) {
   return resolved;
 }
 
+
+
+export function resolveTargetFile(targetId, root, rel) {
+  return resolveFile(targetById(targetId), root, rel);
+}
+
+export function passportEntries(targetId = 'wb') {
+  return readPassport(targetById(targetId).id).entries;
+}
+
 export function layerByIdOf(target, id) {
   return layerById(target, id);
 }
@@ -213,27 +223,47 @@ function stamp() {
 
 
 
-function backupFile(target, relFull, file, entry) {
+
+
+
+
+
+
+function backupFile(target, relFull, file, entry, canary) {
   const existed = fs.existsSync(file);
-  if (!existed) return { baseline: null, snapshot: null, existed: false };
+  if (!existed) return { baseline: null, snapshot: null, existed: false, dirty: false, rebuilt: false };
   const safeRel = relFull.replace(/[\\/:]/g, '-');
   const archiveDir = path.join(BACKUP_DIR, target.id);
   fs.mkdirSync(archiveDir, { recursive: true });
   const snapshot = path.join(archiveDir, `${safeRel}.${stamp()}.bak`);
   fs.copyFileSync(file, snapshot);
 
-  
-  
-  
-  const baseline = `${file}${target.backupSuffix}`;
-  if (!entry && !fs.existsSync(baseline)) fs.copyFileSync(file, baseline);
-  return { baseline, snapshot, existed: true };
+  const baseline = (entry && entry.baseline) || `${file}${target.backupSuffix}`;
+  const readNow = () => {
+    try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
+  };
+  let dirty = false;
+  let rebuilt = false;
+  if (!entry && !fs.existsSync(baseline)) {
+    if (canary.test(readNow())) dirty = true;
+    else fs.copyFileSync(file, baseline);
+  } else if (entry && entry.baseline && !fs.existsSync(entry.baseline)) {
+    if (canary.test(readNow())) dirty = true;
+    else {
+      fs.mkdirSync(path.dirname(entry.baseline), { recursive: true });
+      fs.copyFileSync(file, entry.baseline);
+      rebuilt = true;
+    }
+  }
+  return { baseline, snapshot, existed: true, dirty, rebuilt };
 }
 
 
 
 function healBaseline(target, relFull, file, entry, canary) {
   if (!entry || !entry.baseline) return null;
+  
+  if (entry.dirty) return null;
   if (!fs.existsSync(file)) return null;
   if (canary.test(fs.readFileSync(file, 'utf8'))) return null;
   const historyDir = path.join(BACKUP_DIR, target.id, 'history');
@@ -285,6 +315,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   const backups = [];
   const healed = [];
   const skipped = [];
+  const dirty = [];
+  const repaired = [];
 
   const passport = readPassport(target.id);
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
@@ -294,6 +326,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     if (!meta) throw new Error(`未知注入层：${layer}`);
     const canary = meta.canary || target.canary;
     const text = custom || meta.content();
+    
+    if (!String(text).trim()) throw new Error(`注入内容为空，拒绝写入（${meta.name}）`);
     for (const rel of meta.files) {
       const relFull = fullRel(target, meta.root, rel);
       const file = resolveFile(target, meta.root, rel);
@@ -303,13 +337,15 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       let next;
       let tail = null;
       let legacy = false;
+      let hadBlock = false;
       if (meta.mode === 'block') {
         let current = '';
         try { current = fs.readFileSync(file, 'utf8'); } catch { }
+        hadBlock = WBPS_BLOCK_RE.test(current);
         
         
         
-        if (!WBPS_BLOCK_RE.test(current) && entry && entry.mode !== 'block') {
+        if (!hadBlock && entry && entry.mode !== 'block') {
           current = '';
           legacy = true;
         }
@@ -336,12 +372,26 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         continue;
       }
 
+      
+      if (!String(next).trim()) throw new Error(`生成内容为空，拒绝写入（${relFull}）`);
+
       const heal = healBaseline(target, relFull, file, entry, canary);
       if (heal) healed.push({ rel: relFull, archived: heal.archived });
 
-      const backup = backupFile(target, relFull, file, entry);
+      const backup = backupFile(target, relFull, file, entry, canary);
       if (backup.snapshot) backups.push(backup.snapshot);
+      if (backup.dirty) dirty.push(relFull);
+      if (backup.rebuilt) repaired.push(relFull);
       atomicWrite(file, next);
+      
+      
+      let anchorKind = null;
+      let anchorLine = null;
+      if (meta.mode === 'block') {
+        const at = next.indexOf('[[wbps:begin]]');
+        anchorKind = hadBlock ? 'replace' : 'append';
+        anchorLine = at >= 0 ? next.slice(0, at).split('\n').length : null;
+      }
       passport.entries[relFull] = {
         layer: id,
         root: meta.root,
@@ -353,6 +403,10 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         tail: !heal && entry && typeof entry.tail === 'string' ? entry.tail : tail,
         
         legacy: legacy || Boolean(entry && entry.legacy),
+        
+        dirty: Boolean(backup.dirty || (entry && entry.dirty)),
+        anchorKind,
+        anchorLine,
         at: new Date().toISOString(),
       };
       changed.push({ layer: id, file, rel: relFull, mode: meta.mode });
@@ -373,6 +427,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     backups,
     healed,
     skipped,
+    dirty,
+    repaired,
     verified: dryRun ? null : verifyInjected(changed, target),
   };
 }
@@ -386,12 +442,14 @@ export function restoreLayer(layer = 'all', opts = {}) {
   const stripped = [];
   const removed = [];
   const dropped = [];
+  const dirtyRestored = [];
 
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
 
   for (const id of ids) {
     const meta = layerById(target, id);
     if (!meta) throw new Error(`未知注入层：${layer}`);
+    const canary = meta.canary || target.canary;
     for (const rel of meta.files) {
       const relFull = fullRel(target, meta.root, rel);
       const file = resolveFile(target, meta.root, rel);
@@ -410,12 +468,24 @@ export function restoreLayer(layer = 'all', opts = {}) {
         
         
         if (entry.legacy && entry.baseline && fs.existsSync(entry.baseline)) {
-          backupFile(target, relFull, file, entry);
+          backupFile(target, relFull, file, entry, canary);
           fs.mkdirSync(path.dirname(file), { recursive: true });
           fs.copyFileSync(entry.baseline, file);
           fs.rmSync(entry.baseline, { force: true });
           delete passport.entries[relFull];
           restored.push(relFull);
+          continue;
+        }
+        if (entry.legacy) {
+          
+          
+          backupFile(target, relFull, file, entry, canary);
+          if (entry.existed) atomicWrite(file, '');
+          else fs.rmSync(file, { force: true });
+          if (entry.existed) stripped.push(relFull);
+          else removed.push(relFull);
+          dirtyRestored.push(relFull);
+          delete passport.entries[relFull];
           continue;
         }
         
@@ -425,15 +495,16 @@ export function restoreLayer(layer = 'all', opts = {}) {
         if (!entry.existed && !next.trim()) {
           
           if (fs.existsSync(file)) {
-            backupFile(target, relFull, file, entry);
+            backupFile(target, relFull, file, entry, canary);
             fs.rmSync(file, { force: true });
             removed.push(relFull);
           }
         } else if (next !== current) {
-          backupFile(target, relFull, file, entry);
+          backupFile(target, relFull, file, entry, canary);
           atomicWrite(file, next);
           stripped.push(relFull);
         }
+        if (entry.dirty && entry.existed) dirtyRestored.push(relFull);
         delete passport.entries[relFull];
         dropped.push(relFull);
         
@@ -444,7 +515,7 @@ export function restoreLayer(layer = 'all', opts = {}) {
       if (!entry.existed) {
         
         if (fs.existsSync(file)) {
-          backupFile(target, relFull, file, entry);
+          backupFile(target, relFull, file, entry, canary);
           fs.rmSync(file, { force: true });
           removed.push(relFull);
         }
@@ -456,12 +527,13 @@ export function restoreLayer(layer = 'all', opts = {}) {
         missing.push(relFull);
         continue;
       }
-      backupFile(target, relFull, file, entry); 
+      backupFile(target, relFull, file, entry, canary); 
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.copyFileSync(entry.baseline, file);
       
       fs.rmSync(entry.baseline, { force: true });
       delete passport.entries[relFull];
+      if (entry.dirty) dirtyRestored.push(relFull);
       restored.push(relFull);
     }
   }
@@ -480,6 +552,7 @@ export function restoreLayer(layer = 'all', opts = {}) {
     stripped,
     removed,
     missing,
+    dirty: dirtyRestored,
     passport: passportFile(target.id),
   };
 }
@@ -513,6 +586,9 @@ export function passportState(targetId = 'wb') {
     mode: entry.mode,
     baseline: entry.baseline,
     baselineExists: Boolean(entry.baseline) && fs.existsSync(entry.baseline),
+    dirty: Boolean(entry.dirty),
+    anchorKind: entry.anchorKind || null,
+    anchorLine: entry.anchorLine ?? null,
     at: entry.at,
   }));
   return {

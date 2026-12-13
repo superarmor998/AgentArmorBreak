@@ -25,14 +25,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`WorkBuddyPromptSuite-v0.4.5.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.5/WorkBuddyPromptSuite-v0.4.5.exe) |
-| 体积 | 92,561,055 字节（88.3 MB） |
-| SHA-256 | `8f5c900cb10e82010f5334e6139e34f8ab11ecc07d14b40883095b821a65df60` |
+| 文件 | [`WorkBuddyPromptSuite-v0.4.6.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.6/WorkBuddyPromptSuite-v0.4.6.exe) |
+| 体积 | 92,722,335 字节（88.4 MB） |
+| SHA-256 | `e2d524be52e642967d0a0c92494e0b17003fdb89b5b27a8a4cda70df36bb163a` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
-校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.5.exe SHA256`。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.6.exe SHA256`。
 
 ## 📑 目录
 
@@ -181,6 +181,11 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 | 🧭 **导航壳** | 启动先进目标导航，点卡片进入对应控制台；顶部「返回导航」随时切回 |
 | 🧱 **块式注入** | 每层写进 `[[wbps:begin]]` … `[[wbps:end]]` 受管块，块外你自己的内容一律保留，还原只摘块 |
 | ✅ **驻留校验** | 写入后立即回读，核对受管块与口令特征是否真实落盘；不通过就标红，不给「假成功」 |
+| 🩹 **防脏备份** | 没有原始基准、现场又已含本工具内容时，不再把补丁版存成「官方原版」；记 `dirty` 并在还原时如实报告 |
+| 🧭 **锚点重钉** | 诊断 `[[wbps:begin]]` / `[[wbps:end]]` 的嵌套、多块、孤立标记与漂移，给出文件与行号；确认后清空残留标记，再写入重建 |
+| 📦 **备份管理** | 统计快照 / 历史 / 挪走目录的占用与每份文件的代数，按代清理（默认保留 6 代），原始基准不动 |
+| 🧽 **残留清扫** | 精确匹配中断的临时文件、孤儿基准与本工具空目录；默认演练，确认后逐文件删除 |
+| 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间三层比对，直接回答「要不要重启 / 要不要新开会话」 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |
 | 🎯 **双目标** | 同一套人格口径可投给 WorkBuddy 或 DeepSeek Harness，卡片上直接显示安装与写入状态 |
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
@@ -272,14 +277,18 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 │  ├─ ledger.mjs                  # 状态平面：单调 sidecar + HMAC 链式账本 + 篡改计数
 │  ├─ reasons.mjs                 # 只读降级原因的单一文案源
 │  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
-│  ├─ attest.mjs                  # 内置完整性清单（47 项 SHA-256）
+│  ├─ attest.mjs                  # 内置完整性清单（51 项 SHA-256）
 │  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
 │  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录 / 运行形态 / 常量
 │  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）
 │  ├─ watchdog-entry.mjs          # watchdog 独立进程入口
 │  ├─ business/                   # 业务编排
-│  │  ├─ injector.mjs             #   四层提示词注入 / 备份 / 还原 / 强度档位块
-│  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检
+│  │  ├─ injector.mjs             #   四层提示词注入 / 护照 / 防脏备份 / 还原 / 强度档位块
+│  │  ├─ anchors.mjs              #   受管块锚点诊断与重钉（行号 / 嵌套 / 孤立标记）
+│  │  ├─ backups.mjs              #   备份占用统计与按代清理
+│  │  ├─ residue.mjs              #   残留扫描与精确清扫（默认演练）
+│  │  ├─ evidence.mjs             #   文件 / 进程 / 会话三层状态证据
+│  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检、审计查询
 │  │  ├─ mode.mjs                 #   分析强度档位（lite / full / deep）
 │  │  ├─ doctor.mjs               #   环境诊断（清单、绊线、指纹、状态平面、时钟、守卫、端口）
 │  │  ├─ armor-score.mjs          #   回复质量判定

@@ -20,6 +20,8 @@ import { classifyIntegrity, describeReason, reasonTitle } from '../reasons.mjs';
 import { fingerprint } from '../fingerprint.mjs';
 import { planeMeta, TAMPER_LOCK_THRESHOLD } from '../ledger.mjs';
 import { personalDir } from './injector.mjs';
+import { diagnoseAnchors } from './anchors.mjs';
+import { backupUsage } from './backups.mjs';
 import { RULE_FILES } from './rules-content.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
@@ -226,7 +228,7 @@ function checkRules() {
 function checkFingerprint() {
   let fp;
   try { fp = fingerprint(); } catch (err) {
-    return finding('error', '机器指纹采集失败', `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
+    return finding('error', '机器指纹读取失败', `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
   }
   if (!fp.anchors || !Object.keys(fp.anchors).length) {
     return finding('error', '机器指纹没有任何锚点', '读不到 SMBIOS 与系统标识，状态密钥退化为常量级，本机性保护完全失效。');
@@ -286,6 +288,47 @@ function checkLedger() {
 }
 
 
+function checkAnchors() {
+  let report;
+  try { report = diagnoseAnchors('wb'); } catch (err) {
+    return finding('warn', '锚点诊断失败', `${err?.message || err}`);
+  }
+  if (report.counts.broken) {
+    const bad = report.files.filter(item => item.status !== 'clean' && item.status !== 'empty-ok' && item.status !== 'missing');
+    const detail = bad.slice(0, 4).map(item => `${item.rel}:${item.status}`).join('，');
+    return finding(
+      'warn',
+      `受管块锚点异常 ${report.counts.broken} 处`,
+      `${detail}${bad.length > 4 ? ' 等' : ''}。在控制台「高级选项 → 维护」跑一次锚点诊断与重钉，再写入即可重建。`,
+    );
+  }
+  return finding('info', '受管块锚点正常', `${report.counts.files} 个文件，${report.counts.clean} 个成对、${report.counts.empty} 个未写入`);
+}
+
+
+function checkBackups() {
+  let usage;
+  try { usage = backupUsage(); } catch (err) {
+    return finding('warn', '备份占用统计失败', `${err?.message || err}`);
+  }
+  const mb = (usage.totals.bytes / 1024 / 1024).toFixed(1);
+  const dirty = usage.baselines.filter(item => item.dirty).length;
+  if (usage.totals.bytes > 512 * 1024 * 1024) {
+    return finding(
+      'warn',
+      `备份目录已占 ${mb} MB`,
+      `${usage.root}。在控制台维护区按代清理（默认每份文件保留 6 代），原始基准不动。`,
+    );
+  }
+  return finding(
+    'info',
+    '备份占用正常',
+    `快照 ${usage.totals.files} 个文件 / ${mb} MB，基准 ${usage.baselines.length} 份`
+    + `${dirty ? `，其中 ${dirty} 份标记为脏（无官方原版可还原）` : ''}`,
+  );
+}
+
+
 function checkPort() {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port: PORT });
@@ -328,6 +371,8 @@ export async function runDoctor() {
     push(checkLock());
     push(checkGuardConfig());
     push(checkRules());
+    push(checkAnchors());
+    push(checkBackups());
     push(await checkPort());
   } catch (err) {
     push(finding('error', '诊断自己挂了', String(err?.message || err)));

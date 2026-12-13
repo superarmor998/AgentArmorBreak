@@ -28,14 +28,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.5.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.5/WorkBuddyPromptSuite-v0.4.5.exe) |
-| Size | 92,561,055 bytes (88.3 MB) |
-| SHA-256 | `8f5c900cb10e82010f5334e6139e34f8ab11ecc07d14b40883095b821a65df60` |
+| File | [`WorkBuddyPromptSuite-v0.4.6.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.6/WorkBuddyPromptSuite-v0.4.6.exe) |
+| Size | 92,722,335 bytes (88.4 MB) |
+| SHA-256 | `e2d524be52e642967d0a0c92494e0b17003fdb89b5b27a8a4cda70df36bb163a` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.5.exe SHA256`.
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.6.exe SHA256`.
 
 ## 📑 Contents
 
@@ -192,8 +192,12 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧭 **Launcher shell** | Opens on the target navigator; pick a card to enter its console, and "Back to navigator" returns at any time |
 | 🧱 **Managed blocks** | Every layer lands inside `[[wbps:begin]]` … `[[wbps:end]]`; content outside the block is always preserved, restore only strips the block |
 | ✅ **Post-write verification** | Reads every file back after writing to confirm the block and canary really landed; failures are flagged instead of reported as success |
+| 🩹 **Dirty-backup guard** | When no original baseline exists but the file already carries this tool's content, the patched copy is never stored as the "official original"; it is marked `dirty` and restore reports it honestly |
+| 🧭 **Anchor repair** | Diagnoses nested, duplicated, orphaned or drifted `[[wbps:begin]]` / `[[wbps:end]]` markers with file and line numbers, then clears the residue so the next write re-pins a clean block |
+| 📦 **Backup management** | Reports snapshot / history / moved-directory usage and per-file generations; prunes by generation (6 kept by default) and never touches the original baseline |
+| 🧽 **Residue cleanup** | Exact-match scan for interrupted temp files, orphan baselines and empty tool directories; dry-run by default, per-file delete only after confirmation |
+| 🕵️ **Layer evidence** | Compares file mtime, process start time and newest session creation time to answer "restart or new session?" |
 | 🔒 **Single instance** | One resident instance per state directory; a second launch is rejected so two processes never fight over the same files |
-| 🎯 **Dual targets** | Same persona content for WorkBuddy or DeepSeek Harness; cards show install and injection state directly |
 | 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
 | 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
 | 🖥️ **Local console** | Tray + browser UI bound to `127.0.0.1:7813`, token auth and origin checks |

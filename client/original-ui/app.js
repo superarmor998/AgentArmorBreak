@@ -89,6 +89,150 @@
     setText('dir-count', `${(dirsResult.dirs || []).length} 个`);
     setText('probe', `${status.pids.length} 个进程`);
     $('probe').dataset.ok = status.pids.length ? '1' : '0';
+    loadEvidence().catch(() => setText('evidence', '读取失败'));
+    loadAudit().catch(() => {});
+  }
+
+  
+  async function loadEvidence() {
+    const query = `?target=${encodeURIComponent(state.target)}`;
+    const ev = await api(`/evidence${query}`);
+    state.evidence = ev;
+    const tone = ev.verdict === 'ready' ? 'ok'
+      : ev.verdict === 'not-injected' ? 'info'
+        : ev.verdict === 'not-running' ? 'info' : 'warn';
+    const proc = ev.process?.pids?.length ? `${ev.process.pids.length} 进程` : '无进程';
+    const sess = ev.session?.newestAt ? fmtDateTime(ev.session.newestAt) : '无会话';
+    setText('evidence', `${ev.verdictText || ev.verdict} · ${proc} · 最近会话 ${sess}`);
+    const node = $('evidence');
+    if (node) node.dataset.tone = tone;
+  }
+
+  async function loadAudit() {
+    const box = $('audit-list');
+    if (!box) return;
+    const { items } = await api('/audit?limit=12');
+    if (!items.length) {
+      box.innerHTML = '<li class="empty-state">还没有记录。</li>';
+      return;
+    }
+    box.innerHTML = items.map(item => `
+      <li class="audit-row">
+        <span class="mono">${esc(fmtDateTime(item.at))}</span>
+        <span class="chip" data-tone="info">${esc(item.action)}</span>
+        <span class="audit-detail">${esc(auditDetail(item))}</span>
+      </li>`).join('');
+  }
+
+  function auditDetail(item) {
+    const parts = [];
+    if (item.target) parts.push(item.target);
+    if (item.layer) parts.push(`层 ${item.layer}`);
+    if (Array.isArray(item.files)) parts.push(`${item.files.length} 文件`);
+    if (Array.isArray(item.dirty) && item.dirty.length) parts.push(`脏 ${item.dirty.length}`);
+    if (item.dryRun) parts.push('演练');
+    if (typeof item.freedBytes === 'number' && item.freedBytes) parts.push(`释放 ${(item.freedBytes / 1024 / 1024).toFixed(1)} MB`);
+    if (typeof item.remaining === 'number') parts.push(`剩余 ${item.remaining}`);
+    if (item.level) parts.push(item.level);
+    return parts.join(' · ') || '—';
+  }
+
+  function maintOut(text) {
+    const node = $('maint-out');
+    if (node) node.textContent = text;
+  }
+
+  async function maintUsage() {
+    setBusy($('maint-usage'), true);
+    try {
+      const usage = await api('/housekeeping/backups');
+      const mb = (usage.totals.bytes / 1024 / 1024).toFixed(1);
+      const lines = [`备份目录 ${usage.totals.files} 个文件 / ${mb} MB`];
+      for (const item of usage.targets) {
+        lines.push(`${item.target}：快照 ${item.snapshot.files} 个 / ${(item.snapshot.bytes / 1024 / 1024).toFixed(1)} MB，`
+          + `历史 ${item.history.files} 个，挪走目录 ${item.removedDirs ?? 0} 个`);
+      }
+      const dirty = usage.baselines.filter(item => item.dirty);
+      lines.push(`原始基准 ${usage.baselines.length} 份 / ${(usage.baselineBytes / 1024 / 1024).toFixed(1)} MB`
+        + `${dirty.length ? `，其中 ${dirty.length} 份不可精确还原` : ''}`);
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-usage'), false);
+    }
+  }
+
+  async function maintPrune() {
+    setBusy($('maint-prune'), true);
+    try {
+      const plan = await post('/housekeeping/prune', { keep: 6 });
+      const total = plan.targets.reduce((n, item) => n + item.deleted.length, 0);
+      if (!total) {
+        maintOut('没有可清理的旧备份：每份文件都还在保留代数内。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '清理旧备份？',
+        message: `将删除 ${total} 个旧快照，释放 ${(plan.freedBytes / 1024 / 1024).toFixed(1)} MB。原始基准不动，保留最新 6 代。`,
+        confirmText: '清理',
+      });
+      if (!ok) return;
+      const done = await post('/housekeeping/prune', { keep: 6, apply: true });
+      maintOut(`已删除 ${done.targets.reduce((n, item) => n + item.deleted.length, 0)} 个旧快照，`
+        + `释放 ${(done.freedBytes / 1024 / 1024).toFixed(1)} MB。`);
+    } finally {
+      setBusy($('maint-prune'), false);
+    }
+  }
+
+  async function maintAnchors() {
+    setBusy($('maint-anchors'), true);
+    try {
+      const report = await api(`/anchors/diagnose?target=${encodeURIComponent(state.target)}`);
+      if (report.ok) {
+        maintOut(`锚点正常：${report.counts.files} 个文件，${report.counts.clean} 个成对，${report.counts.empty} 个未写入。`);
+        return;
+      }
+      const bad = report.files.filter(item => item.note && item.status !== 'clean' && item.status !== 'empty-ok' && item.status !== 'missing');
+      const lines = bad.slice(0, 6).map(item => `${item.rel}：${item.note}（第 ${[...item.begins, ...item.ends].join('/') || '?'} 行）`);
+      maintOut(`发现 ${report.counts.broken} 处锚点异常：\n${lines.join('\n')}`);
+      const ok = await confirmDialog({
+        title: '清除残留锚点？',
+        message: '清除后需要重新点一次「写入配置」重建受管块。',
+        confirmText: '清除',
+      });
+      if (!ok) return;
+      const done = await post('/anchors/repair', { target: state.target, apply: true });
+      maintOut(`已清理 ${done.repaired.length} 个文件的锚点${done.skipped.length ? `，${done.skipped.length} 个失败` : ''}。${done.hint}`);
+      await loadStatus();
+    } finally {
+      setBusy($('maint-anchors'), false);
+    }
+  }
+
+  async function maintResidue() {
+    setBusy($('maint-residue'), true);
+    try {
+      const report = await api(`/housekeeping/residue?target=${encodeURIComponent(state.target)}`);
+      if (!report.totals.items) {
+        maintOut('没有发现残留：临时文件、孤儿基准与空目录都是干净的。');
+        return;
+      }
+      const lines = report.items.slice(0, 6).map(item => `${item.kind}：${item.path}`);
+      maintOut(`发现 ${report.totals.items} 项残留（${(report.totals.bytes / 1024).toFixed(1)} KB）：\n${lines.join('\n')}`);
+      const ok = await confirmDialog({
+        title: '清扫残留？',
+        message: `将删除 ${report.totals.items} 项残留，只删本工具自己的临时文件、孤儿基准与空目录。`,
+        confirmText: '清扫',
+      });
+      if (!ok) return;
+      const done = await post('/housekeeping/residue', { target: state.target, apply: true });
+      maintOut(`已清理 ${done.purged.length} 项，释放 ${(done.freedBytes / 1024).toFixed(1)} KB`
+        + `${done.failed.length ? `；${done.failed.length} 项失败（可能被占用）` : ''}`
+        + `${done.skipped.length ? `；${done.skipped.length} 项只报告不删` : ''}。`);
+      await loadStatus();
+    } finally {
+      setBusy($('maint-residue'), false);
+    }
   }
 
   
@@ -915,6 +1059,17 @@
 
     const dryRunButton = $('panel-dryrun');
     if (dryRunButton) dryRunButton.onclick = dryRun;
+
+    const maintBindings = [
+      ['maint-usage', maintUsage],
+      ['maint-prune', maintPrune],
+      ['maint-anchors', maintAnchors],
+      ['maint-residue', maintResidue],
+    ];
+    for (const [id, fn] of maintBindings) {
+      const node = $(id);
+      if (node) node.onclick = () => fn().catch(error => toast(error.message, true));
+    }
 
     $('score-run').onclick = runScore;
     $('score-clear').onclick = clearScore;

@@ -1793,3 +1793,57 @@ dialog::backdrop {
 #console-view[hidden] {
   display: none;
 }
+.maint-box {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+}
+.maint-box .btn-row {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+#maint-out {
+  margin-top: 10px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  min-height: 1em;
+}
+.audit-box {
+  margin-top: 12px;
+}
+.audit-box summary {
+  cursor: pointer;
+  list-style: none;
+}
+.audit-box summary::-webkit-details-marker {
+  display: none;
+}
+.audit-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.audit-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+.audit-row .mono {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+.audit-detail {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.meta-value[data-tone=ok] {
+  color: var(--ok);
+}
+.meta-value[data-tone=warn] {
+  color: var(--warn);
+}
