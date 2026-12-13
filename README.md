@@ -25,14 +25,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`WorkBuddyPromptSuite-v0.4.4.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.4/WorkBuddyPromptSuite-v0.4.4.exe) |
-| 体积 | 92,490,399 字节（88.2 MB） |
-| SHA-256 | `9b89c61411bdbbb28736b7f3a053ef07d8beb129ecd9840b9815fa8e4dc61fa7` |
+| 文件 | [`WorkBuddyPromptSuite-v0.4.5.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.5/WorkBuddyPromptSuite-v0.4.5.exe) |
+| 体积 | 92,561,055 字节（88.3 MB） |
+| SHA-256 | `8f5c900cb10e82010f5334e6139e34f8ab11ecc07d14b40883095b821a65df60` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases)。
-校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.4.exe SHA256`。
+校验：`certutil -hashfile WorkBuddyPromptSuite-v0.4.5.exe SHA256`。
 
 ## 📑 目录
 
@@ -178,6 +178,7 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 | 模块 | 说明 |
 |---|---|
 | 🧩 **写入配置** | 目标卡片 + 一键写入全部：点一下就写入，自动备份，支持计划预览、还原 |
+| 🧭 **导航壳** | 启动先进目标导航，点卡片进入对应控制台；顶部「返回导航」随时切回 |
 | 🧱 **块式注入** | 每层写进 `[[wbps:begin]]` … `[[wbps:end]]` 受管块，块外你自己的内容一律保留，还原只摘块 |
 | ✅ **驻留校验** | 写入后立即回读，核对受管块与口令特征是否真实落盘；不通过就标红，不给「假成功」 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |

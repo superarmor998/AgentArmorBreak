@@ -11,8 +11,26 @@
     stopStream: null,
     targets: [],
     target: localStorage.getItem('inject-target') || 'wb',
+    view: localStorage.getItem('inject-view') || 'nav',
     verify: { ok: null, text: '未跑' },
   };
+
+  
+  function setView(view) {
+    state.view = view === 'console' ? 'console' : 'nav';
+    localStorage.setItem('inject-view', state.view);
+    const home = $('nav-home');
+    const consoleView = $('console-view');
+    const back = $('nav-back');
+    if (home) home.hidden = state.view !== 'nav';
+    if (consoleView) consoleView.hidden = state.view !== 'console';
+    if (back) back.hidden = state.view !== 'console';
+    
+    document.querySelectorAll('.nav a[href^="#"]').forEach(link => {
+      link.classList.toggle('active', state.view === 'console' && link.getAttribute('href') === '#overview');
+    });
+    if (state.view === 'nav') window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   const layerState = layer => {
     if (layer.ok) return { tone: 'ok', label: '已注入' };
@@ -73,11 +91,72 @@
     $('probe').dataset.ok = status.pids.length ? '1' : '0';
   }
 
+  
+  function renderNavCards() {
+    const box = $('nav-cards');
+    if (!box) return;
+    if (!state.targets.length) {
+      box.innerHTML = '';
+      const empty = $('nav-empty');
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = '未检测到可写入的客户端。先启动一次 WorkBuddy 或 DeepSeek Harness，再刷新本页。';
+      }
+      return;
+    }
+    box.innerHTML = state.targets.map(item => {
+      const done = item.counts.total > 0 && item.counts.injected >= item.counts.total;
+      const partial = !done && item.counts.injected > 0;
+      const tone = !item.available ? 'muted' : done ? 'ok' : partial ? 'warn' : 'info';
+      const label = !item.available ? '未检测到' : done ? '已写入' : partial ? `部分 ${item.counts.injected}/${item.counts.total}` : '未写入';
+      const glyph = item.id === 'wb' ? 'W' : 'D';
+      return `
+      <article class="nav-card" data-id="${esc(item.id)}" data-available="${item.available ? '1' : '0'}">
+        <div class="nav-card-icon"><span class="nav-glyph">${glyph}</span></div>
+        <h3>${esc(item.name)}</h3>
+        <p class="nav-card-desc">${esc(item.summary || '')}</p>
+        <div class="nav-card-foot">
+          <span class="chip" data-tone="${tone}">${label}</span>
+          <button class="btn ${item.available ? 'primary' : ''}" type="button" data-enter="${esc(item.id)}"${item.available ? '' : ' disabled'}>
+            ${item.available ? '进入控制台' : '未安装'}
+          </button>
+        </div>
+      </article>`;
+    }).join('');
+    const empty = $('nav-empty');
+    if (empty) empty.hidden = true;
+  }
+
+  async function enterConsole(id) {
+    const item = (state.targets || []).find(target => target.id === id);
+    if (!item) return;
+    if (!item.available) {
+      toast(`${item.name} 未检测到，先安装并启动一次客户端`, true);
+      return;
+    }
+    state.target = id;
+    localStorage.setItem('inject-target', id);
+    setView('console');
+    try {
+      await loadStatus();
+      await loadInjectTargets();
+      await loadEvents();
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  function backToNav() {
+    setView('nav');
+    renderNavCards();
+  }
+
   async function loadInjectTargets() {
     const { targets } = await api('/injection/targets');
     state.targets = targets || [];
     const before = state.target;
     renderInjectTargets();
+    renderNavCards();
     
     if (state.target !== before) await loadStatus();
   }
@@ -818,6 +897,22 @@
     const mountAllButton = $('mount-all');
     if (mountAllButton) mountAllButton.onclick = mountAll;
 
+    const navCards = $('nav-cards');
+    if (navCards) {
+      navCards.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-enter]');
+        if (button) enterConsole(button.dataset.enter);
+      });
+    }
+    const navBack = $('nav-back');
+    if (navBack) navBack.onclick = backToNav;
+    
+    document.querySelectorAll('.nav a[href^="#"]').forEach(link => {
+      link.addEventListener('click', () => {
+        if (state.view !== 'console') setView('console');
+      });
+    });
+
     const dryRunButton = $('panel-dryrun');
     if (dryRunButton) dryRunButton.onclick = dryRun;
 
@@ -949,6 +1044,10 @@
   async function init() {
     window.SA.hydrateIcons();
     bind();
+    
+    const forcedView = new URLSearchParams(location.search).get('view');
+    if (forcedView === 'console' || forcedView === 'nav') state.view = forcedView;
+    setView(state.view);
     setInterval(() => { setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false })); }, 1000);
     setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false }));
 

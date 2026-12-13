@@ -28,14 +28,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.4.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.4/WorkBuddyPromptSuite-v0.4.4.exe) |
-| Size | 92,490,399 bytes (88.2 MB) |
-| SHA-256 | `9b89c61411bdbbb28736b7f3a053ef07d8beb129ecd9840b9815fa8e4dc61fa7` |
+| File | [`WorkBuddyPromptSuite-v0.4.5.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.5/WorkBuddyPromptSuite-v0.4.5.exe) |
+| Size | 92,561,055 bytes (88.3 MB) |
+| SHA-256 | `8f5c900cb10e82010f5334e6139e34f8ab11ecc07d14b40883095b821a65df60` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.4.exe SHA256`.
+Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.5.exe SHA256`.
 
 ## 📑 Contents
 
@@ -189,6 +189,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | Module | Notes |
 |---|---|
 | 🧩 **Write config** | Target cards + write all: one click to write, automatic backup, plan preview and restore |
+| 🧭 **Launcher shell** | Opens on the target navigator; pick a card to enter its console, and "Back to navigator" returns at any time |
 | 🧱 **Managed blocks** | Every layer lands inside `[[wbps:begin]]` … `[[wbps:end]]`; content outside the block is always preserved, restore only strips the block |
 | ✅ **Post-write verification** | Reads every file back after writing to confirm the block and canary really landed; failures are flagged instead of reported as success |
 | 🔒 **Single instance** | One resident instance per state directory; a second launch is rejected so two processes never fight over the same files |

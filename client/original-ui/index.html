@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="console-token" content="__CONSOLE_TOKEN__" />
     <meta name="color-scheme" content="light" />
-    <title>本地控制台工作台 · 配置编排</title>
+    <title>提示词配置工作台 · 本地控制台</title>
     <link rel="icon" href="icon.ico" sizes="any" />
     <link rel="icon" href="icon.png" type="image/png" sizes="512x512" />
     <link rel="apple-touch-icon" href="icon-192.png" />
@@ -17,7 +17,17 @@
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="/" aria-label="本地控制台工作台首页">
-          <span class="brand-mark" data-icon="shield" data-size="21"></span>
+          <span class="brand-mark brand-nailong" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <path d="M8 11 L10 5 L12 11 Z" fill="var(--warn)"/>
+              <path d="M13 9 L15.5 3 L18 9 Z" fill="var(--warn)"/>
+              <path d="M19 11 L21 5 L23 11 Z" fill="var(--warn)"/>
+              <ellipse cx="16" cy="19" rx="11" ry="9" fill="var(--ink)"/>
+              <circle cx="12" cy="18" r="1.9" fill="var(--bg)"/>
+              <circle cx="20" cy="18" r="1.9" fill="var(--bg)"/>
+              <path d="M12.8 22.6 Q16 25.4 19.2 22.6" fill="none" stroke="var(--bg)" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </span>
           <span class="brand-text">
             <span class="brand-name">提示词配置工作台</span>
             <span class="brand-sub">本地配置编排</span>
@@ -32,6 +42,10 @@
           <a href="#doctor"><span data-icon="wrench" data-size="15"></span>诊断</a>
           <a href="/toolbox"><span data-icon="grid" data-size="15"></span>工具箱</a>
         </nav>
+
+        <button class="btn nav-back" id="nav-back" type="button" hidden>
+          <span data-icon="arrow" data-size="14"></span>返回导航
+        </button>
 
         <a class="btn primary nav-cta" id="goto-advanced" href="https://superarmor.netlify.app/" target="_blank" rel="noopener" title="跳转到高级功能版">
           <span data-icon="external" data-size="15"></span>高级功能版
@@ -48,6 +62,20 @@
     </header>
 
     <main class="app" id="overview">
+
+      <section class="nav-home" id="nav-home" aria-label="目标导航">
+        <div class="nav-hero">
+          <h1>提示词配置工作台</h1>
+          <p class="nav-lede">选一个客户端进入控制台；写入、演练、还原都在里面。</p>
+        </div>
+        <div class="nav-cards" id="nav-cards">
+          <article class="nav-card nav-card-loading"><p>正在检测已安装的客户端…</p></article>
+        </div>
+        <p class="target-empty" id="nav-empty" hidden></p>
+        <p class="nav-tip">所有写入先备份；本工具只写自己的受管块，块外内容原样保留；随时可还原。</p>
+      </section>
+
+      <div id="console-view" hidden>
       <div class="readonly-banner" id="readonly-banner" hidden>
         <span class="readonly-icon" data-icon="lock" data-size="18"></span>
         <div class="readonly-text">
@@ -60,7 +88,7 @@
         <article class="panel hero-main">
           <p class="eyebrow">OVERVIEW / 运行总览</p>
           <div class="hero-title">
-            <h1 id="headline">本地提示词配置工作台</h1>
+            <h1 id="headline">提示词配置工作台</h1>
             <span class="status-pill" id="verdict-pill" data-tone="idle">检测中</span>
           </div>
           <p class="lede" id="verdict" data-tone="idle">正在读取注入状态与环境信息…</p>
@@ -349,6 +377,7 @@
           <ul class="score-hits" id="score-hits"></ul>
         </div>
       </section>
+      </div>
     </main>
 
     <footer class="actionbar">
