@@ -15,10 +15,15 @@ import {
   TARGETS, TARGET_IDS, WBPS_BLOCK_RE, applyManagedBlock, applyModeBlock, layerById,
   probeTracks, stripManagedBlock, targetById, targetLayers,
 } from './targets.mjs';
+import { recordRewrite } from './manifest.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
+
+function shaText(text) {
+  return crypto.createHash('sha256').update(text).digest('hex');
+}
 
 
 function ruleContent(rel) {
@@ -382,6 +387,9 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       if (backup.snapshot) backups.push(backup.snapshot);
       if (backup.dirty) dirty.push(relFull);
       if (backup.rebuilt) repaired.push(relFull);
+      
+      let beforeHash = null;
+      try { beforeHash = shaText(fs.readFileSync(file)); } catch { }
       atomicWrite(file, next);
       
       
@@ -409,13 +417,30 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         anchorLine,
         at: new Date().toISOString(),
       };
-      changed.push({ layer: id, file, rel: relFull, mode: meta.mode });
+      changed.push({
+        layer: id, file, rel: relFull, mode: meta.mode,
+        bytes: Buffer.byteLength(next, 'utf8'),
+        sha256Before: beforeHash,
+        sha256After: shaText(next),
+      });
     }
   }
 
   if (!dryRun) {
     passport.updatedAt = new Date().toISOString();
     writePassport(target.id, passport);
+    
+    for (const item of changed) {
+      recordRewrite({
+        op: 'inject',
+        target: target.id,
+        layer: item.layer,
+        file: item.file,
+        bytes: item.bytes ?? null,
+        sha256Before: item.sha256Before,
+        sha256After: item.sha256After,
+      });
+    }
   }
 
   return {
@@ -542,6 +567,16 @@ export function restoreLayer(layer = 'all', opts = {}) {
     passport.updatedAt = new Date().toISOString();
     writePassport(target.id, passport);
     pruneEmptyDirs(target);
+    
+    
+    for (const relFull of [...restored, ...stripped, ...removed]) {
+      recordRewrite({
+        op: 'restore',
+        target: target.id,
+        file: relFull,
+        note: dirtyRestored.includes(relFull) ? 'dirty-restore（基准不可信，非逐字节复原）' : '',
+      });
+    }
   }
 
   return {

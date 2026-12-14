@@ -17,6 +17,24 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { rearmAll, rearmTarget } from './business/rearm.mjs';
+import { attestAll, attestPayload } from './business/selfattest.mjs';
+import { qualityGate } from './business/qualitygate.mjs';
+import { manifestList, manifestStats } from './business/manifest.mjs';
+import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
+import {
+  personaApply, personaDelete, personaList, personaRead, personaTargets, personaWrite,
+} from './business/personas.mjs';
+import { budgetAll, budgetReport } from './business/budget.mjs';
+import {
+  MODES, gatewayConfig, previewRewrite, setGatewayMode,
+} from './business/gateway.mjs';
+import {
+  POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
+} from './business/defense.mjs';
+import {
+  applySystemTier, restoreSystemTier, systemTierReport,
+} from './business/systemtier.mjs';
 import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './business/update.mjs';
 
 
@@ -294,6 +312,196 @@ if (isEntry) {
       plane: g.plane,
     }, null, 2));
     process.exit(0);
+  } else if (argv[0] === '--defense') {
+    
+    const sub = argv[1];
+    try {
+      if (!sub || sub === 'show') {
+        console.log(JSON.stringify(defenseConfig(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'policy') {
+        console.log(JSON.stringify(setDefensePolicy(argv[2]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'scan') {
+        const fi = argv.indexOf('--in');
+        if (fi < 0) throw new Error('用法：--defense scan --in <文件>');
+        const result = scanThreats(fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8'));
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.decision === 'block' ? 2 : (result.total ? 1 : 0));
+      }
+      if (sub === 'intel') {
+        console.log(JSON.stringify(intelReport(), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}`);
+    } catch (err) {
+      console.error(`防御操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--gateway') {
+    
+    const sub = argv[1];
+    try {
+      if (!sub || sub === 'show') {
+        console.log(JSON.stringify(gatewayConfig(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'mode') {
+        const mode = argv[2];
+        if (!MODES.includes(mode)) throw new Error(`未知模式：${mode}（可选 ${MODES.join(' / ')}）`);
+        const pi = argv.indexOf('--persona');
+        console.log(JSON.stringify(setGatewayMode(mode, pi >= 0 ? argv[pi + 1] : undefined), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'rewrite') {
+        const fi = argv.indexOf('--in');
+        if (fi < 0) throw new Error('用法：--gateway rewrite --in <system.txt> [--mode x] [--persona <文本>]');
+        const text = fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8');
+        const mi = argv.indexOf('--mode');
+        const pi = argv.indexOf('--persona');
+        console.log(JSON.stringify(previewRewrite(text, {
+          mode: mi >= 0 ? argv[mi + 1] : undefined,
+          persona: pi >= 0 ? argv[pi + 1] : undefined,
+        }), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}`);
+    } catch (err) {
+      console.error(`网关操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--budget')) {
+    
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : null;
+    try {
+      const result = targetId ? budgetReport(targetId) : budgetAll();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? (result.state === 'over' ? 1 : 0));
+    } catch (err) {
+      console.error(`预算核算失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--persona') {
+    
+    const sub = argv[1];
+    try {
+      if (sub === 'list' || !sub) {
+        console.log(JSON.stringify({ personas: personaList(), targets: personaTargets() }, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'show') {
+        console.log(JSON.stringify(personaRead(argv[2] || 'default'), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'apply') {
+        const ti = argv.indexOf('--target');
+        const targets = ti >= 0 ? [argv[ti + 1]] : undefined;
+        const result = personaApply(argv[2] || 'default', { dryRun: !argv.includes('--yes'), targets });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      if (sub === 'set') {
+        const id = argv[2];
+        const file = argv[3];
+        if (!id || !file) throw new Error('用法：--persona set <id> <文件路径>');
+        const text = fs.readFileSync(path.resolve(file), 'utf8');
+        console.log(JSON.stringify(personaWrite(id, text), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'delete') {
+        console.log(JSON.stringify(personaDelete(argv[2]), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}`);
+    } catch (err) {
+      console.error(`人设操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--uninstall')) {
+    
+    const apply = argv.includes('--yes');
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : null;
+    try {
+      const result = targetId ? uninstallTarget(targetId, { apply }) : uninstallAll({ apply });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? (result.success ? 0 : 1));
+    } catch (err) {
+      console.error(`卸载失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--gate')) {
+    
+    try {
+      const result = qualityGate();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.code);
+    } catch (err) {
+      console.error(`门禁执行失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--manifest')) {
+    const li = argv.indexOf('--limit');
+    const limit = li >= 0 ? Number(argv[li + 1]) : 50;
+    console.log(JSON.stringify({ stats: manifestStats(), rows: manifestList(limit) }, null, 2));
+    process.exit(0);
+  } else if (argv.includes('--attest')) {
+    
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : null;
+    try {
+      const result = targetId ? attestPayload(targetId) : attestAll();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? (result.verdict === 'loaded' ? 0 : 1));
+    } catch (err) {
+      console.error(`自证失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--rearm')) {
+    
+    const dryRun = !argv.includes('--yes');
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : null;
+    try {
+      const result = targetId ? rearmTarget(targetId, { dryRun }) : rearmAll({ dryRun });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`重打失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--system-tier')) {
+    
+    try {
+      const report = systemTierReport();
+      console.log(JSON.stringify(report, null, 2));
+      process.exit(report.totals.pending === 0 ? 0 : 1);
+    } catch (err) {
+      console.error(`系统层探测失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--system-tier-apply')) {
+    const dryRun = !argv.includes('--yes');
+    try {
+      const result = applySystemTier({ dryRun });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.success ? 0 : 2);
+    } catch (err) {
+      console.error(`系统层写入失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--system-tier-restore')) {
+    try {
+      const result = restoreSystemTier({ dryRun: !argv.includes('--yes') });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.success ? 0 : 2);
+    } catch (err) {
+      console.error(`系统层还原失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv.includes('--diagnose')) {
     
     try {

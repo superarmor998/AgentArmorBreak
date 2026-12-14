@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { TARGET_IDS, targetById } from './targets.mjs';
+import { WBPS_BLOCK_RE, TARGET_IDS, stripManagedBlock, targetById } from './targets.mjs';
 import { passportEntries, resolveTargetFile } from './injector.mjs';
 
 
@@ -73,6 +73,23 @@ function scanTarget(id) {
         });
       }
 
+      
+      
+      if (!passport[relFull] && fs.existsSync(file)) {
+        let text = '';
+        let size = 0;
+        try { text = fs.readFileSync(file, 'utf8'); size = fs.statSync(file).size; } catch { }
+        if (WBPS_BLOCK_RE.test(text)) {
+          items.push({
+            kind: 'orphan-block',
+            target: target.id,
+            path: file,
+            bytes: size,
+            reason: '文件含本工具受管块，但护照无记录（状态被清过或别的副本写过）',
+          });
+        }
+      }
+
       if (passport[relFull]) {
         const entry = passport[relFull];
         const product = fs.existsSync(file);
@@ -126,7 +143,7 @@ export function scanResidue(opts = {}) {
   };
 }
 
-const PURGEABLE = new Set(['tmp', 'orphan-baseline', 'empty-dir']);
+const PURGEABLE = new Set(['tmp', 'orphan-baseline', 'empty-dir', 'orphan-block']);
 
 export function purgeResidue(opts = {}) {
   const apply = Boolean(opts.apply);
@@ -155,8 +172,17 @@ export function purgeResidue(opts = {}) {
       continue;
     }
     try {
-      if (item.kind === 'empty-dir') fs.rmdirSync(item.path);
-      else fs.rmSync(item.path, { force: true });
+      if (item.kind === 'empty-dir') {
+        fs.rmdirSync(item.path);
+      } else if (item.kind === 'orphan-block') {
+        
+        const text = fs.readFileSync(item.path, 'utf8');
+        const next = stripManagedBlock(text, '\n');
+        if (next.trim()) fs.writeFileSync(item.path, next, 'utf8');
+        else fs.rmSync(item.path, { force: true });
+      } else {
+        fs.rmSync(item.path, { force: true });
+      }
       purged.push({ path: item.path, kind: item.kind, bytes: item.bytes });
       freedBytes += item.bytes;
     } catch (error) {

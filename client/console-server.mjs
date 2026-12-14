@@ -21,6 +21,24 @@ import { diagnoseAnchors, repairAnchors } from './business/anchors.mjs';
 import { backupUsage, pruneBackups } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
+import { rearmAll, rearmTarget } from './business/rearm.mjs';
+import { attestAll, attestPayload } from './business/selfattest.mjs';
+import { qualityGate } from './business/qualitygate.mjs';
+import { manifestList, manifestStats } from './business/manifest.mjs';
+import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
+import {
+  personaApply, personaDelete, personaList, personaRead, personaTargets, personaWrite,
+} from './business/personas.mjs';
+import { budgetAll, budgetReport } from './business/budget.mjs';
+import {
+  MODES, gatewayConfig, previewRewrite, setGatewayMode,
+} from './business/gateway.mjs';
+import {
+  POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
+} from './business/defense.mjs';
+import {
+  applySystemTier, restoreSystemTier, systemTierReport,
+} from './business/systemtier.mjs';
 import { checkForUpdate, startInstall, updateSnapshot } from './business/update.mjs';
 import { scoreReply, verdictLine, VERDICT_LABEL } from './business/armor-score.mjs';
 import {
@@ -254,6 +272,65 @@ export function createConsoleServer(opts = {}) {
 
     
     
+    if (pathname === '/api/defense' && method === 'GET') return sendJson(res, defenseConfig());
+    if (pathname === '/api/defense' && method === 'POST') {
+      const body = await readJson(req);
+      if (body.action === 'policy') return sendJson(res, setDefensePolicy(body.policy));
+      if (body.action === 'intel') return sendJson(res, intelReport());
+      return sendJson(res, scanThreats(body.text || '', { policy: body.policy }));
+    }
+    if (pathname === '/api/gateway' && method === 'GET') return sendJson(res, gatewayConfig());
+    if (pathname === '/api/gateway' && method === 'POST') {
+      const body = await readJson(req);
+      if (body.action === 'mode') return sendJson(res, setGatewayMode(body.mode, body.persona));
+      return sendJson(res, previewRewrite(body.text || '', { mode: body.mode, persona: body.persona }));
+    }
+    if (pathname === '/api/budget' && method === 'GET') return sendJson(res, budgetAll());
+    if (pathname === '/api/persona' && method === 'GET') {
+      return sendJson(res, { personas: personaList(), targets: personaTargets() });
+    }
+    if (pathname === '/api/persona' && method === 'POST') {
+      const body = await readJson(req);
+      const action = String(body.action || '');
+      if (action === 'read') return sendJson(res, personaRead(body.id || 'default'));
+      if (action === 'write') return sendJson(res, personaWrite(body.id, body.text));
+      if (action === 'delete') return sendJson(res, personaDelete(body.id));
+      if (action === 'apply') {
+        return sendJson(res, personaApply(body.id || 'default', {
+          dryRun: Boolean(body.dryRun), targets: body.targets,
+        }));
+      }
+      throw new HttpError(400, '未知人设操作', 'BAD_ACTION');
+    }
+    if (pathname === '/api/uninstall' && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, body.target
+        ? uninstallTarget(body.target, { apply: Boolean(body.apply) })
+        : uninstallAll({ apply: Boolean(body.apply) }));
+    }
+    if (pathname === '/api/gate' && method === 'GET') return sendJson(res, qualityGate());
+    if (pathname === '/api/manifest' && method === 'GET') {
+      return sendJson(res, { stats: manifestStats(), rows: manifestList(100) });
+    }
+    if (pathname === '/api/attest' && method === 'GET') {
+      return sendJson(res, attestAll());
+    }
+    if (pathname === '/api/injection/rearm' && method === 'GET') {
+      return sendJson(res, rearmAll({ dryRun: true }));
+    }
+    if (pathname === '/api/injection/rearm' && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, body.target ? rearmTarget(body.target, { dryRun: Boolean(body.dryRun) }) : rearmAll({ dryRun: Boolean(body.dryRun) }));
+    }
+    if (pathname === '/api/systemtier/report' && method === 'GET') return sendJson(res, systemTierReport());
+    if (pathname === '/api/systemtier/apply' && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, applySystemTier({ dryRun: Boolean(body.dryRun), limit: body.limit }));
+    }
+    if (pathname === '/api/systemtier/restore' && method === 'POST') {
+      const body = await readJson(req);
+      return sendJson(res, restoreSystemTier({ dryRun: Boolean(body.dryRun) }));
+    }
     if (pathname === '/api/evidence' && method === 'GET') {
       return sendJson(res, await guard(() => injectionEvidence(url.searchParams.get('target') || 'wb')));
     }
