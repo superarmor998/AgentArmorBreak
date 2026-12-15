@@ -34,8 +34,8 @@
 | 项 | 值 |
 |---|---|
 | 文件 | [`AgentArmorBreak-v1.8.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.8.0/AgentArmorBreak-v1.8.0.exe) |
-| 体积 | __SIZE__ |
-| SHA-256 | `__SHA256__` |
+| 体积 | 93,197,471 字节（88.9 MB） |
+| SHA-256 | `a695838814c29993288523e2b1fec95972a3bdab4f3705e598514af83f8be9d6` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 

@@ -40,8 +40,8 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 | Item | Value |
 |---|---|
 | File | [`AgentArmorBreak-v1.8.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.8.0/AgentArmorBreak-v1.8.0.exe) |
-| Size | __SIZE__ |
-| SHA-256 | `__SHA256__` |
+| Size | 93,197,471 bytes (88.9 MB) |
+| SHA-256 | `a695838814c29993288523e2b1fec95972a3bdab4f3705e598514af83f8be9d6` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
