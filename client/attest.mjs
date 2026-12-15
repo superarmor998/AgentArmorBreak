@@ -7,7 +7,7 @@ export const BUILTIN_MANIFEST = {
   "client/business/backups.mjs": "bc3053de08541c72812947d15b83319b6b067147c6d4f1857696115e8ab1807a",
   "client/business/budget.mjs": "deae6568b92029d2e343dc85dede217e0592611025699edd1e963902dd977e7e",
   "client/business/bus.mjs": "25ec6e5f4353f2b00d40796a5de5189a69ac9655df80465b2349af5891d23959",
-  "client/business/config.mjs": "2eef4624b95ef8a802061e64ffae1ede5ec440519f3263a789f81f131f329c3a",
+  "client/business/config.mjs": "ffdcff65aa3ddb8f6dbd1bcee02b2937a1ac77da8233fc0e2fee84076b6dacb0",
   "client/business/control.mjs": "7d8424184aac827628f8752f670c6f6a27f2e847c72cb8df0fdded55083c630d",
   "client/business/defense.mjs": "0ce198bf40cbb4fdd612607668bdc8b568a1fd07eab22df084e3efe3f915138e",
   "client/business/doctor.mjs": "9d979484625a3816f9e79f83d2c5b2bfd80df6722e1aee93fd6cec7f2489a43c",
