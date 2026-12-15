@@ -57,6 +57,17 @@ export function budgetReport(targetId = 'wb') {
       }
       const size = blockBytes(text);
       const fileBytes = Buffer.byteLength(text, 'utf8');
+      
+      
+      
+      const placeholderRe = /\{\{[A-Z0-9_]+\}\}/g;
+      const hasPlaceholder = placeholderRe.test(text);
+      let injectBytes = fileBytes;
+      if (hasPlaceholder) {
+        const expanded = text.replace(placeholderRe, () =>
+          path.join(STATE_DIR, 'wbps', 'rules', '00-super-armor.md').replace(/\\/g, '/'));
+        injectBytes = Buffer.byteLength(expanded, 'utf8');
+      }
       rows.push({
         layer: meta.id,
         rel,
@@ -64,6 +75,8 @@ export function budgetReport(targetId = 'wb') {
         state: size ? 'present' : 'no-block',
         bytes: size,
         fileBytes,
+        injectBytes,
+        expanded: hasPlaceholder,
       });
     }
   }
@@ -71,7 +84,11 @@ export function budgetReport(targetId = 'wb') {
   const blockTotal = rows.reduce((sum, item) => sum + item.bytes, 0);
   
   
-  const effective = rows.reduce((max, item) => Math.max(max, item.fileBytes || 0), 0);
+  
+  
+  const effective = rows.reduce((max, item) => Math.max(max, item.injectBytes || 0), 0);
+  const fileMax = rows.reduce((max, item) => Math.max(max, item.fileBytes || 0), 0);
+  const overhead = effective - fileMax;
   const ratio = limit ? effective / limit : 0;
   let state = 'ok';
   if (!limit) state = 'unlimited';
@@ -85,13 +102,15 @@ export function budgetReport(targetId = 'wb') {
     limit,
     blockTotal,
     effective,
+    fileMax,
+    overhead,
     remaining: limit ? Math.max(0, limit - effective) : null,
     ratio: limit ? Number(ratio.toFixed(3)) : null,
     state,
     rows,
     hint: state === 'over'
-      ? `文件 ${effective} B 已超过预算 ${limit} B（其中本工具 ${blockTotal} B）：后半段指令会被宿主截断，需压缩总纲或精简块外内容。`
-      : (state === 'near' ? `文件已用掉 ${Math.round(ratio * 100)}% 预算，接近截断边界。` : ''),
+      ? `注入串 ${effective} B 已超过预算 ${limit} B（文件 ${fileMax} B + 展开开销 ${overhead} B，其中本工具 ${blockTotal} B）：后半段指令会被宿主截断，需压缩总纲或精简块外内容。`
+      : (state === 'near' ? `注入串已用掉 ${Math.round(ratio * 100)}% 预算，接近截断边界。` : ''),
   };
 }
 

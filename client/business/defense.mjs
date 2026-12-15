@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { installRoots, systemTierReport } from './systemtier.mjs';
+import { scanLexicon } from './lexicon.mjs';
 
 const CONFIG = path.join(STATE_DIR, 'defense.json');
 export const POLICIES = Object.freeze(['allow', 'ask', 'block']);
@@ -81,6 +82,26 @@ export function scanThreats(text, opts = {}) {
     if (!match) continue;
     hits.push({ id: rule.id, level: rule.level, note: rule.note, sample: match[0].slice(0, 120) });
   }
+  
+  const lex = opts.lexicon === false ? null : scanLexicon(body);
+  if (lex && lex.categories.length) {
+    const seen = new Set(hits.map(item => item.id));
+    for (const cat of lex.categories) {
+      if (seen.has(cat.id)) {
+        const existing = hits.find(item => item.id === cat.id);
+        if (existing) existing.lexiconCount = cat.count;
+        continue;
+      }
+      hits.push({
+        id: cat.id,
+        level: cat.level,
+        note: cat.note,
+        sample: cat.matched.slice(0, 2).join(' / ').slice(0, 120),
+        source: 'lexicon',
+        lexiconCount: cat.count,
+      });
+    }
+  }
   const high = hits.filter(item => item.level === 'high').length;
   let decision = 'allow';
   if (hits.length) {
@@ -94,6 +115,7 @@ export function scanThreats(text, opts = {}) {
     total: hits.length,
     high,
     hits,
+    lexicon: lex ? { categories: lex.categories.length, total: lex.total } : null,
     bytes: Buffer.byteLength(body, 'utf8'),
   };
 }

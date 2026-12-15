@@ -33,6 +33,12 @@ import {
   POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
 } from './business/defense.mjs';
 import {
+  PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
+} from './business/priority.mjs';
+import {
+  WASH_MODES, previewWash, setWashMode, washConfig,
+} from './business/identity.mjs';
+import {
   applySystemTier, restoreSystemTier, systemTierReport,
 } from './business/systemtier.mjs';
 import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './business/update.mjs';
@@ -312,6 +318,64 @@ if (isEntry) {
       plane: g.plane,
     }, null, 2));
     process.exit(0);
+  } else if (argv[0] === '--identity') {
+    
+    const sub = argv[1];
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'dsh';
+    try {
+      if (!sub || sub === 'show') {
+        console.log(JSON.stringify(washConfig(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'mode') {
+        const mode = argv[2];
+        if (!WASH_MODES.includes(mode)) throw new Error(`未知档位：${mode}（可选 ${WASH_MODES.join(' / ')}）`);
+        console.log(JSON.stringify(setWashMode(targetId, mode, { clearOptionalContext: argv.includes('--clear-optional') ? true : undefined }), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'preview') {
+        const mi = argv.indexOf('--mode');
+        console.log(JSON.stringify(previewWash(targetId, { mode: mi >= 0 ? argv[mi + 1] : undefined }), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（show / mode / preview）`);
+    } catch (err) {
+      console.error(`身份清洗失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--priority') {
+    
+    const sub = argv[1];
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'dsh';
+    try {
+      if (!sub || sub === 'show') {
+        const result = argv.includes('--all') ? priorityAll() : priorityReport(targetId);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'set') {
+        console.log(JSON.stringify(setPriority(targetId, argv[2], argv[3]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'preset') {
+        console.log(JSON.stringify(setPreset(targetId, argv[2], argv[3]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'reset') {
+        console.log(JSON.stringify(resetPriority(targetId, argv[2]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'presets') {
+        console.log(JSON.stringify({ presets: PRESETS }, null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（show / set / preset / reset / presets）`);
+    } catch (err) {
+      console.error(`位次操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--defense') {
     
     const sub = argv[1];

@@ -37,6 +37,12 @@ import {
   POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
 } from './business/defense.mjs';
 import {
+  PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
+} from './business/priority.mjs';
+import {
+  WASH_MODES, previewWash, setWashMode, washConfig,
+} from './business/identity.mjs';
+import {
   applySystemTier, restoreSystemTier, systemTierReport,
 } from './business/systemtier.mjs';
 import { checkForUpdate, startInstall, updateSnapshot } from './business/update.mjs';
@@ -272,6 +278,27 @@ export function createConsoleServer(opts = {}) {
 
     
     
+    if (pathname === '/api/identity' && method === 'GET') {
+      return sendJson(res, washConfig('dsh'));
+    }
+    if (pathname === '/api/identity' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'dsh';
+      if (body.action === 'mode') {
+        return sendJson(res, setWashMode(target, body.mode, { clearOptionalContext: body.clearOptionalContext }));
+      }
+      return sendJson(res, previewWash(target, { mode: body.mode, segments: body.segments }));
+    }
+    if (pathname === '/api/priority' && method === 'GET') {
+      return sendJson(res, priorityAll());
+    }
+    if (pathname === '/api/priority' && method === 'POST') {
+      const body = await readJson(req);
+      const action = String(body.action || 'set');
+      if (action === 'preset') return sendJson(res, setPreset(body.target || 'dsh', body.layer, body.preset));
+      if (action === 'reset') return sendJson(res, resetPriority(body.target || 'dsh', body.layer));
+      return sendJson(res, setPriority(body.target || 'dsh', body.layer, body.value));
+    }
     if (pathname === '/api/defense' && method === 'GET') return sendJson(res, defenseConfig());
     if (pathname === '/api/defense' && method === 'POST') {
       const body = await readJson(req);

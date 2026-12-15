@@ -16,6 +16,7 @@ import {
   probeTracks, stripManagedBlock, targetById, targetLayers,
 } from './targets.mjs';
 import { recordRewrite } from './manifest.mjs';
+import { layerPriority } from './priority.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -150,10 +151,15 @@ export function buildPlan(targetId = 'wb') {
   const entries = [];
   for (const meta of target.layers) {
     const layerStatus = status.layers.find(l => l.id === meta.id);
+    const prio = layerPriority(target.id, meta.id);
     meta.files.forEach((rel, index) => {
       const fileStatus = layerStatus.files[index];
       entries.push({
         order: meta.order * 100 + index,
+        
+        
+        priority: prio.value,
+        prioritySource: prio.source,
         layer: meta.id,
         layerName: meta.name,
         role: meta.role,
