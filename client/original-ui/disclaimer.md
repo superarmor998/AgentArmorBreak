@@ -2,7 +2,7 @@
 
 版本 1.0 ｜ 开始使用即表示你已阅读并接受以下全部内容
 
-WorkBuddy Prompt Suite（WorkBuddy 本地控制台，以下简称"本软件"）是个人开发的本地工具。不同意任何一条，请立即停止使用并删除。
+AgentArmorBreak（以下简称"本软件"）是个人开发的本地提示词编排工具，支持 WorkBuddy 与 DeepSeek Harness 两个客户端。不同意任何一条，请立即停止使用并删除。
 
 ## 一、用在哪儿
 

@@ -3,15 +3,41 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { nowSec } from '../shared/crypto.mjs';
-import { APP_DIR_NAME } from './config.mjs';
+import { APP_DIR_NAME, LEGACY_APP_DIR_NAMES } from './config.mjs';
 
 export const GUARD_SALT = 'wb-prompt-suite-guard-v1';
 
+let migrateChecked = false;
+
 export function stateDir() {
+  if (!migrateChecked) {
+    migrateChecked = true;
+    migrateLegacyStateDir();
+  }
   const base = process.platform === 'win32'
     ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
     : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
   return path.join(base, APP_DIR_NAME);
+}
+
+export function migrateLegacyStateDir() {
+  if (process.env.SAW_SKIP_STATE_MIGRATE === '1') return { migrated: false, reason: 'skipped' };
+  const base = process.platform === 'win32'
+    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
+    : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'));
+  const target = path.join(base, APP_DIR_NAME);
+  if (fs.existsSync(target)) return { migrated: false, reason: 'target-exists' };
+  for (const legacyName of LEGACY_APP_DIR_NAMES) {
+    const source = path.join(base, legacyName);
+    if (!fs.existsSync(source)) continue;
+    try {
+      fs.renameSync(source, target);
+      return { migrated: true, from: source, to: target };
+    } catch (err) {
+      return { migrated: false, reason: `rename-failed: ${err?.code || err?.message || err}`, from: source, to: target };
+    }
+  }
+  return { migrated: false, reason: 'no-legacy' };
 }
 
 export const files = {

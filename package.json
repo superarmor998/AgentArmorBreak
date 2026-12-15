@@ -1,12 +1,12 @@
 {
-  "name": "workbuddy-prompt-suite",
-  "version": "1.7.0",
+  "name": "agentarmorbreak",
+  "version": "1.8.0",
   "license": "MIT",
   "type": "module",
-  "description": "WorkBuddy Prompt Suite：WorkBuddy 本地提示词配置与工作台工具（四层提示词编排、分析强度档位、回复质量判定、时间回拨守卫、自检、作业工具箱）",
+  "description": "AgentArmorBreak：WorkBuddy 与 DeepSeek Harness 的本地提示词破甲编排工具（系统层载体替换、分层注入、启动重打、三态自证、身份清洗、网关改写、质量门禁）",
   "repository": {
     "type": "git",
-    "url": "https://github.com/superarmor998/WorkBuddy-Prompt-Suite.git"
+    "url": "https://github.com/superarmor998/AgentArmorBreak.git"
   },
   "engines": {
     "node": ">=22.5.0"

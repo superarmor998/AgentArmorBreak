@@ -106,7 +106,7 @@ export async function request(input, options = {}) {
   const timeout = clampInteger(options.timeout, 100, 30000, LIMITS.requestTimeout);
   const maxBytes = clampInteger(options.maxBytes, 1024, 4 * 1024 * 1024, LIMITS.responseBytes);
   const headers = {
-    'user-agent': 'WorkBuddy-Prompt-Suite-Scanner/1.0',
+    'user-agent': 'AgentArmorBreak-Scanner/1.0',
     accept: '*/*',
     ...options.headers,
   };

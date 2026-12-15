@@ -191,7 +191,7 @@ export async function bootstrap(opts = {}) {
       baseUrl: base,
       url: consoleUrl,
       token: consoleSrv.token,
-      title: 'WorkBuddy Prompt Suite · 运行中',
+      title: 'AgentArmorBreak · 运行中',
       openLabel: '打开控制台',
       logPath: files.launchLog(),
       exitPath: '/api/tray/exit',

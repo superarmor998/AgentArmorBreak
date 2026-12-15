@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 import { stateDir } from '../state.mjs';
 
-export const PRODUCT_NAME = 'WorkBuddy Prompt Suite';
-export const PRODUCT_TITLE = 'WorkBuddy Prompt Suite';
+export const PRODUCT_NAME = 'AgentArmorBreak';
+export const PRODUCT_TITLE = 'AgentArmorBreak';
 
 
 
-const SOURCE_VERSION = '1.7.0';
+const SOURCE_VERSION = '1.8.0';
 function injectedVersion() {
   
   if (typeof __SAW_VERSION__ !== 'undefined') return __SAW_VERSION__;

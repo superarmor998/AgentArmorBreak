@@ -4,7 +4,7 @@ export const TERMS_DATE = '2026-12-10';
 
 export const TERMS_TEXT = `# 免责声明
 
-本软件（WorkBuddy Prompt Suite，以下简称“本工具”）是一个面向操作者本人环境的本地提示词配置工具，用于把身份、规则、记忆、环境四层提示词写入本机 WorkBuddy 数据目录，并提供自检、隔离与一套本机作业工具。
+本软件（AgentArmorBreak，以下简称“本工具”）是一个面向操作者本人环境的本地提示词配置工具，用于把身份、规则、记忆、环境等层提示词写入本机 WorkBuddy 或 DeepSeek Harness 数据目录，并提供自检、隔离与一套本机作业工具。
 
 ## 使用边界
 

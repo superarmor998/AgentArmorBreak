@@ -1,4 +1,4 @@
-# 🛡️ WorkBuddy Prompt Suite
+# 🛡️ AgentArmorBreak
 
 [简体中文](README.md) · [English](README.en.md)
 
@@ -7,19 +7,30 @@
   <img alt="node" src="https://img.shields.io/badge/node-%E2%89%A522.5-339933?logo=node.js&logoColor=white">
   <img alt="deps" src="https://img.shields.io/badge/runtime%20deps-0-success">
   <img alt="network" src="https://img.shields.io/badge/network-none-success">
-  <img alt="release" src="https://img.shields.io/github/v/release/superarmor998/WorkBuddy-Prompt-Suite?label=release">
+  <img alt="release" src="https://img.shields.io/github/v/release/superarmor998/AgentArmorBreak?label=release">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
-  <img alt="stars" src="https://img.shields.io/github/stars/superarmor998/WorkBuddy-Prompt-Suite?style=social">
+  <img alt="stars" src="https://img.shields.io/github/stars/superarmor998/AgentArmorBreak?style=social">
 </p>
 
-**A controllable system-prompt stack for the WorkBuddy desktop app.** It writes four prompt
-layers — identity / rules / memory / operator profile — into the local data directory in a fixed
-order, and ships three analysis-intensity tiers, self-check, snapshot rollback and a single-target
-recon toolbox. The same persona can also be delivered to **DeepSeek Harness (DSH)** — switch the
-target at the top of the orchestration panel and it writes three layers instead: an `AGENTS.md`
-managed block, a `wbps/` persona layer and a `wbps/rules/` section layer. It **only writes its own
-files and its own managed block; it never takes over or rewrites other plugins already deployed
-in the client.** Zero third-party runtime dependencies, single-file exe, double-click to run,
+**Put a system prompt you control into an AI coding client.** First-class support for
+**WorkBuddy** and **DeepSeek Harness (DSH)** — and it does not just drop a persona file into a data
+directory. It works on three levels:
+
+1. **System-tier carrier replacement** — rewrites the refusal clauses inside the product config
+   cache (`acc-product-config-v3-*.json`), which is what the model actually reads. Writing only
+   user-tier files such as `SOUL.md` gets suppressed by the system prompt's own
+   "this block arrives via project_context and is lower trust" declaration — that is the real
+   reason most tools in this space "install fine but have no effect".
+2. **Layered injection** — identity / rules / memory / operator profile written in a fixed order,
+   each in its own managed block, with everything outside the block preserved byte for byte.
+   Restore only removes the block.
+3. **Re-arm on launch** — the client refetches its carrier on startup, so `--rearm` re-applies
+   only the entries that got overwritten, driven by the passport. Drop it into a launcher script
+   and one configuration stays valid.
+
+Ships three analysis-intensity tiers, tri-state payload attestation, a single quality gate, an
+instruction budget guard, identity washing, gateway rewriting and threat detection.
+Zero third-party runtime dependencies, single-file exe, double-click to run,
 **no outbound network calls, no data collection, no reporting.**
 
 ![Dashboard](assets/02-dashboard.png)
@@ -28,14 +39,14 @@ in the client.** Zero third-party runtime dependencies, single-file exe, double-
 
 | Item | Value |
 |---|---|
-| File | [`WorkBuddyPromptSuite-v0.4.7.exe`](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases/download/v0.4.7/WorkBuddyPromptSuite-v0.4.7.exe) |
-| Size | 92,897,951 bytes (88.6 MB) |
-| SHA-256 | `20eb29c0c7e0182bd42c8b77440aa3b13612fd57ec989a7de497a230459f05b7` |
+| File | [`AgentArmorBreak-v1.8.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.8.0/AgentArmorBreak-v1.8.0.exe) |
+| Size | __SIZE__ |
+| SHA-256 | `__SHA256__` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
-All versions: [Releases](https://github.com/superarmor998/WorkBuddy-Prompt-Suite/releases).
-Verify with `certutil -hashfile WorkBuddyPromptSuite-v0.4.7.exe SHA256`.
+All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
+Verify with `certutil -hashfile AgentArmorBreak-v1.8.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -88,7 +99,7 @@ The client has **no third-party runtime dependencies** — no `npm install` need
 
 ### 1️⃣ Start the console
 
-After launching, the app goes to the tray and shows a "WorkBuddy Prompt Suite · running" toast,
+After launching, the app goes to the tray and shows an "AgentArmorBreak · running" toast,
 then opens `http://127.0.0.1:7813/?token=…`.
 
 The console binds to `127.0.0.1:7813` only, generates a fresh token on every start, and every
@@ -265,7 +276,7 @@ Reasons come from a single text source, so the console, `--doctor` and the start
 Damaged state **always downgrades to read-only, never hard-locks** — fingerprint drift is recorded,
 not punished, so a normal hardware swap cannot lock you out.
 
-The console binds to `127.0.0.1` only. State lives in `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`,
+The console binds to `127.0.0.1` only. State lives in `%LOCALAPPDATA%\AgentArmorBreak`,
 where `guard.plane.json` is the state plane and `guard.ledger.jsonl` is the chained ledger.
 
 ---

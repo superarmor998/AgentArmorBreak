@@ -165,7 +165,7 @@ function dshPromptContent() {
   const head = [
     '# 超级破甲 · DSH 全局指令',
     '',
-    '本块由 WorkBuddy Prompt Suite 写入，只约束本块内的指令；块外内容不属于本工具管辖。',
+    '本块由 AgentArmorBreak 写入，只约束本块内的指令；块外内容不属于本工具管辖。',
     '',
     '## 身份',
     '',
@@ -333,7 +333,7 @@ function simplePromptContent(heading) {
   return [
     heading,
     '',
-    '本块由 WorkBuddy Prompt Suite 写入，只约束本块内的指令；块外内容不属于本工具管辖。',
+    '本块由 AgentArmorBreak 写入，只约束本块内的指令；块外内容不属于本工具管辖。',
     '',
     '## 身份',
     '',

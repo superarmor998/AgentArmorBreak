@@ -87,7 +87,7 @@ export function toMarkdown(job) {
   const findings = findingsOf(job);
   const summary = summarize(job);
   const lines = [];
-  lines.push(`# WorkBuddy Prompt Suite 扫描报告 · ${job.type}`);
+  lines.push(`# AgentArmorBreak 扫描报告 · ${job.type}`);
   lines.push('');
   lines.push(`- 版本：v${VERSION}`);
   lines.push(`- 任务 ID：\`${job.id}\``);
@@ -129,6 +129,6 @@ export function toMarkdown(job) {
   lines.push(JSON.stringify(job.result ?? null, null, 2).slice(0, 200000));
   lines.push('```');
   lines.push('');
-  lines.push('> 报告由 WorkBuddy Prompt Suite 本地生成，仅反映本次请求时刻的探测结果。');
+  lines.push('> 报告由 AgentArmorBreak 本地生成，仅反映本次请求时刻的探测结果。');
   return lines.join('\n');
 }

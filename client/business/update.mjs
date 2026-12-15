@@ -20,14 +20,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { STATE_DIR, VERSION } from './config.mjs';
 import { IS_SEA, exePath, setExeOverride } from '../runtime.mjs';
 
-const DEFAULT_API = 'https://api.github.com/repos/superarmor998/WorkBuddy-Prompt-Suite/releases/latest';
+const DEFAULT_API = 'https://api.github.com/repos/superarmor998/AgentArmorBreak/releases/latest';
 const ALLOW_HOSTS = new Set([
   'api.github.com',
   'github.com',
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com',
 ]);
-const UA = `WorkBuddy-Prompt-Suite/${VERSION} updater`;
+const UA = `AgentArmorBreak/${VERSION} updater`;
 const META_MAX = 2 * 1024 * 1024;
 const EXE_MAX = 400 * 1024 * 1024;
 const INACTIVITY_MS = 45000;
@@ -273,8 +273,9 @@ async function getJson(url, opts = {}, depth = 0) {
 
 function pickAsset(json) {
   const assets = Array.isArray(json.assets) ? json.assets : [];
-  const exe = assets.find(asset => /^WorkBuddyPromptSuite-v?[\d.]+\.exe$/i.test(asset.name || ''));
-  if (!exe) throw new Error('该版本没有 WorkBuddyPromptSuite exe 资产');
+  
+  const exe = assets.find(asset => /^(AgentArmorBreak|WorkBuddyPromptSuite)-v?[\d.]+\.exe$/i.test(asset.name || ''));
+  if (!exe) throw new Error('该版本没有 AgentArmorBreak exe 资产');
   const digest = String(exe.digest || '');
   const sha256 = /^sha256:([0-9a-f]{64})$/i.exec(digest)?.[1]?.toLowerCase() || '';
   const size = Number(exe.size) || 0;
@@ -363,7 +364,7 @@ function downloadTarget() {
   if (IS_SEA) return `${exePath()}.new`;
   const dir = path.join(STATE_DIR, 'update');
   fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, `WorkBuddyPromptSuite-v${state.latest || 'x'}.exe.new`);
+  return path.join(dir, `AgentArmorBreak-v${state.latest || 'x'}.exe.new`);
 }
 
 function ensureWritable(dir) {
@@ -503,7 +504,8 @@ function probeBinary(file) {
   }
   let info = null;
   try { info = JSON.parse(result.stdout || ''); } catch { }
-  if (!info || info.product !== 'workbuddy-prompt-suite') {
+  
+  if (!info || (info.product !== 'agentarmorbreak' && info.product !== 'workbuddy-prompt-suite')) {
     throw new Error('新版本自检输出不含产品标识，已保留当前程序');
   }
 }
