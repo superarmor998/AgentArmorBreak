@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.9.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.9.0/AgentArmorBreak-v1.9.0.exe) |
-| 体积 | 93,256,863 字节（88.9 MB） |
-| SHA-256 | `4a2809ff4471c92bc4279d5a4e05aa4556796bd357ddc2eb8985e3484daba040` |
+| 文件 | [`AgentArmorBreak-v1.10.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.10.0/AgentArmorBreak-v1.10.0.exe) |
+| 体积 | 93,421,728 字节（89.1 MB） |
+| SHA-256 | `91771fc915dfc5808dcfa55b09c601afd2f2a51ae4ea400f640d86d4790d9e28` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.9.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.10.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -249,9 +249,11 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | ✅ **驻留校验** | 写入后立即回读，核对受管块与口令特征是否真实落盘；不通过就标红，不给「假成功」 |
 | 🩹 **防脏备份** | 没有原始基准、现场又已含本工具内容时，不再把补丁版存成「官方原版」；记 `dirty` 并在还原时如实报告 |
 | 🧭 **锚点重钉** | 诊断受管块的嵌套、多块、孤立标记与漂移，给出文件与行号；确认后清空残留标记，再写入重建 |
-| 📦 **备份管理** | 统计快照 / 历史 / 挪走目录的占用与每份文件的代数，按代清理（默认保留 6 代），原始基准不动 |
+| 📦 **备份管理** | 统计快照 / 历史 / 挪走目录的占用与每份文件的代数，按代清理（默认保留 6 代），并按内容 SHA-256 合并重复快照；原始基准不动 |
 | 🧽 **残留清扫** | 精确匹配中断的临时文件、孤儿基准与本工具空目录；默认演练，确认后逐文件删除 |
-| 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间三层比对，直接回答「要不要重启 / 要不要新开会话」 |
+| 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间、会话头部内容四层比对，直接回答「要不要重启 / 要不要新开会话 / 是不是写错了账号」 |
+| 🗺️ **覆盖矩阵** | 逐个账号目录与加载点打勾：注入落点是否最近活跃账号、哪些账号缺块，专门抓「多账号只覆盖一个」的假绿 |
+| 🎯 **运行时探针** | 往受管块塞一次性 nonce，让模型回贴口令；回贴命中才算真送达，块在但没进上下文单独判定 |
 | 👤 **人设库** | 一份人设文本投多处，只投人格层不动规则层；支持列表、切换、按目标下发 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |
 | 🔄 **在线更新** | 「检查更新」直接读 GitHub Releases：下载 → SHA-256 校验 → 新版本自报 `--status` → 接管替换 → 带原参数重启；任一步失败都保留当前程序 |
@@ -392,7 +394,9 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 │  │  ├─ personas.mjs             #   人设库
 │  │  ├─ anchors.mjs              #   受管块锚点诊断与重钉（行号 / 嵌套 / 孤立标记）
 │  │  ├─ backups.mjs / residue.mjs #  备份占用统计按代清理 / 残留精确清扫
-│  │  ├─ evidence.mjs             #   文件 / 进程 / 会话三层状态证据
+│  │  ├─ evidence.mjs             #   文件 / 进程 / 会话 / 会话内容四层状态证据
+│  │  ├─ matrix.mjs               #   覆盖矩阵：账号目录与加载点逐行打勾
+│  │  ├─ probe.mjs                #   运行时探针：一次性 nonce 验证真实送达
 │  │  ├─ update.mjs               #   在线更新：检查 / 下载 / 校验 / 接管替换 / 重启
 │  │  ├─ control.mjs              #   事件、扫描隔离、内核存档、自检、审计查询
 │  │  ├─ mode.mjs / doctor.mjs    #   强度档位 / 环境诊断

@@ -18,9 +18,11 @@ import {
   buildPlan, getInjectionStatus, injectLayer, passportState, restoreLayer, targetList,
 } from './business/injector.mjs';
 import { diagnoseAnchors, repairAnchors } from './business/anchors.mjs';
-import { backupUsage, pruneBackups } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
+import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
+import { clearProbe, createProbe, probeState, verifyProbe } from './business/probe.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -377,6 +379,42 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/housekeeping/backups' && method === 'GET') {
       return sendJson(res, await guard(() => backupUsage()));
+    }
+    if (pathname === '/api/housekeeping/dedupe' && method === 'POST') {
+      const body = await readJson(req);
+      const apply = Boolean(body.apply);
+      const result = await guard(() => dedupeBackups({ target: body.target || 'all', apply }));
+      audit('backup-dedupe', { apply, removed: result.removed, freedBytes: result.freedBytes });
+      if (apply && result.removed) {
+        event('prune', `合并重复备份，释放 ${(result.freedBytes / 1024 / 1024).toFixed(1)} MB`, 'info');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/coverage' && method === 'GET') {
+      const targetId = url.searchParams.get('target');
+      return sendJson(res, await guard(() => (targetId ? coverageMatrix(targetId) : coverageMatrixAll())));
+    }
+    if (pathname === '/api/probe' && method === 'GET') {
+      return sendJson(res, await guard(() => probeState(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/probe' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (body.action === 'verify') {
+        const result = await guard(() => verifyProbe(target, body.reply));
+        audit('probe-verify', { target, status: result.status });
+        event('probe', `探针校验：${result.status}`, result.delivered ? 'ok' : 'warn');
+        return sendJson(res, result);
+      }
+      if (body.action === 'clear') {
+        const result = await guard(() => clearProbe(target));
+        audit('probe-clear', { target, cleared: result.cleared });
+        return sendJson(res, result);
+      }
+      const result = await guard(() => createProbe(target));
+      audit('probe-create', { target, nonce: result.nonce, files: result.files });
+      event('probe', `已下探针 ${result.nonce}，重启客户端并新开会话后验证`, 'info');
+      return sendJson(res, result);
     }
     if (pathname === '/api/housekeeping/prune' && method === 'POST') {
       const body = await readJson(req);

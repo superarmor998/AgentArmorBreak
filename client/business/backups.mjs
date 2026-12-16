@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
@@ -129,6 +130,77 @@ export function backupUsage() {
     targets,
     baselines,
     baselineBytes: baselines.reduce((sum, item) => sum + item.bytes, 0),
+  };
+}
+
+
+
+
+
+function sha256File(file) {
+  try {
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+export function dedupeBackups(opts = {}) {
+  const apply = Boolean(opts.apply);
+  const targetFilter = opts.target && opts.target !== 'all' ? [targetById(opts.target).id] : TARGET_IDS;
+  const results = [];
+
+  for (const id of targetFilter) {
+    const dir = path.join(ROOT, id);
+    const items = walk(dir);
+    
+    const groups = new Map();
+    for (const item of items) {
+      const base = path.basename(item.rel);
+      const match = SNAPSHOT_RE.exec(base) || HISTORY_RE.exec(base);
+      if (!match) continue;
+      const hash = sha256File(item.file);
+      if (!hash) continue;
+      const key = `${match[1]}|${hash}`;
+      if (!groups.has(key)) groups.set(key, { name: match[1], hash, items: [] });
+      groups.get(key).items.push(item);
+    }
+
+    const removed = [];
+    const failed = [];
+    let freedBytes = 0;
+    let mergedGroups = 0;
+
+    for (const group of groups.values()) {
+      if (group.items.length < 2) continue;
+      mergedGroups += 1;
+      const sorted = group.items.sort((a, b) => b.mtime - a.mtime);
+      for (const item of sorted.slice(1)) {
+        if (!apply) {
+          removed.push({ rel: item.rel, bytes: item.size, planned: true });
+          freedBytes += item.size;
+          continue;
+        }
+        try {
+          fs.rmSync(item.file, { force: true });
+          removed.push({ rel: item.rel, bytes: item.size });
+          freedBytes += item.size;
+        } catch (error) {
+          failed.push({ rel: item.rel, error: String(error?.message || error).slice(0, 160) });
+        }
+      }
+    }
+
+    results.push({ target: id, mergedGroups, removed, failed, freedBytes });
+  }
+
+  return {
+    apply,
+    at: new Date().toISOString(),
+    targets: results,
+    removed: results.reduce((n, item) => n + item.removed.length, 0),
+    freedBytes: results.reduce((sum, item) => sum + item.freedBytes, 0),
+    hint: apply ? '' : '演练结果：确认无误后用 apply=true 再调一次。',
   };
 }
 

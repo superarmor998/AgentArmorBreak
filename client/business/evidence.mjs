@@ -6,6 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 import { targetById } from './targets.mjs';
@@ -85,6 +86,37 @@ function newestSession(home) {
   };
 }
 
+
+
+
+const SESSION_SCAN_BYTES = 256 * 1024;
+
+function sessionContent(file, canary) {
+  if (!file) return { available: false, reason: '没有会话文件', hit: false, hash: null, scanned: 0 };
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const length = Math.min(size, SESSION_SCAN_BYTES);
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, 0);
+    const text = buffer.toString('utf8');
+    const hit = canary.test(text);
+    
+    
+    let hash = null;
+    if (hit) {
+      const line = text.split(/\r?\n/).find(item => canary.test(item)) || '';
+      hash = crypto.createHash('sha256').update(line).digest('hex').slice(0, 16);
+    }
+    return { available: true, hit, hash, scanned: length, truncated: size > length, bytes: size };
+  } catch (error) {
+    return { available: false, reason: String(error?.message || error).slice(0, 120), hit: false, hash: null, scanned: 0 };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { } }
+  }
+}
+
 function layerEvidence(status, passport) {
   const atByRel = new Map(passport.files.map(item => [item.rel.replace(/\\/g, '/'), item.at]));
   return (status.layers || []).map(layer => {
@@ -119,7 +151,8 @@ const VERDICT_TEXT = {
   'not-running': '已写入，客户端未运行：启动后会读入当前文件',
   'restart-required': '文件比进程新：客户端内存里还是旧模板，需要完全退出后重启',
   'new-session-required': '写入后没开过新会话：系统提示在会话创建时已固化，新建一个会话',
-  ready: '文件、进程、会话三层都满足生效前提',
+  'content-missing': '文件、进程、会话都新，但会话里找不到本工具内容：账号目录不匹配或块被丢弃',
+  ready: '文件、进程、会话、内容四层都满足生效前提',
 };
 
 export function injectionEvidence(targetId = 'wb') {
@@ -152,6 +185,15 @@ export function injectionEvidence(targetId = 'wb') {
   else if (processStale) verdict = 'restart-required';
   else if (sessionAfter === false) verdict = 'new-session-required';
 
+  
+  
+  const content = (verdict === 'ready' || verdict === 'new-session-required')
+    ? sessionContent(session.newestFile, target.canary)
+    : { available: false, reason: '前置层未通过，跳过内容核对', hit: false, hash: null, scanned: 0 };
+  if (verdict === 'ready' && content.available && !content.hit) {
+    verdict = 'content-missing';
+  }
+
   const notes = [];
   if (processStale) {
     notes.push(`进程启动于 ${proc.at}，晚于该时间的写入才可能生效。`);
@@ -161,6 +203,14 @@ export function injectionEvidence(targetId = 'wb') {
   }
   if (pids.length && !proc.available) {
     notes.push(`进程启动时间不可读（${proc.reason}），进程层结论按未知处理。`);
+  }
+  if (content.available && content.hit) {
+    notes.push(`会话头部命中本工具特征（指纹 ${content.hash}），注入内容已进入上下文。`);
+  } else if (verdict === 'content-missing') {
+    notes.push('会话头部未命中本工具特征：文件与进程都新，但会话里没有本工具内容，'
+      + '可能是该账号目录不是当前登录账号，或块被客户端解析器丢弃。');
+  } else if (content.available === false && content.reason) {
+    notes.push(`会话内容未核对：${content.reason}`);
   }
 
   const value = {
@@ -182,6 +232,7 @@ export function injectionEvidence(targetId = 'wb') {
     session: {
       ...session,
       afterInjection: sessionAfter,
+      content,
     },
     notes,
   };

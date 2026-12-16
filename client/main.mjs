@@ -17,6 +17,9 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
+import { clearProbe, createProbe, probeState, verifyProbe } from './business/probe.mjs';
+import { dedupeBackups } from './business/backups.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -564,6 +567,60 @@ if (isEntry) {
       process.exit(result.success ? 0 : 2);
     } catch (err) {
       console.error(`系统层还原失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--coverage') {
+    
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : null;
+    try {
+      const result = targetId ? coverageMatrix(targetId) : coverageMatrixAll();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? (result.ok ? 0 : 1));
+    } catch (err) {
+      console.error(`生效性矩阵失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--probe') {
+    
+    const sub = argv[1] || 'show';
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    try {
+      if (sub === 'new') {
+        const result = createProbe(targetId);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'show') {
+        console.log(JSON.stringify(probeState(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'clear') {
+        console.log(JSON.stringify(clearProbe(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'verify') {
+        const reply = argv.slice(2).filter(item => !item.startsWith('--')).join(' ');
+        const result = verifyProbe(targetId, reply);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.delivered ? 0 : 2);
+      }
+      throw new Error(`未知子命令：${sub}（new / show / verify / clear）`);
+    } catch (err) {
+      console.error(`探针失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--dedupe') {
+    
+    const apply = argv.includes('--yes');
+    const ti = argv.indexOf('--target');
+    try {
+      const result = dedupeBackups({ target: ti >= 0 ? argv[ti + 1] : 'all', apply });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`备份去重失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv.includes('--diagnose')) {

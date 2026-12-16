@@ -1,6 +1,6 @@
 
 (function () {
-  const { api, post, esc, toast, confirmDialog, fmtTime, fmtDateTime, fmtDuration, stream, setBusy } = window.SA;
+  const { api, post, esc, toast, confirmDialog, promptDialog, fmtTime, fmtDateTime, fmtDuration, stream, setBusy } = window.SA;
   const $ = id => document.getElementById(id);
   const state = {
     status: null,
@@ -232,6 +232,87 @@
       await loadStatus();
     } finally {
       setBusy($('maint-residue'), false);
+    }
+  }
+
+  async function maintCoverage() {
+    setBusy($('maint-coverage'), true);
+    try {
+      const report = await api(`/coverage?target=${encodeURIComponent(state.target)}`);
+      const lines = [`覆盖矩阵：${report.counts.full}/${report.counts.rows} 行全绿`
+        + `（账号 ${report.counts.accountsCovered}/${report.counts.accounts}）`];
+      for (const row of report.rows) {
+        const mark = row.verdict === 'full' ? '✓' : (row.verdict === 'absent' ? '·' : '✗');
+        lines.push(`${mark} ${row.name}${row.active ? '（注入落点）' : ''} — ${row.verdict} ${row.covered}/${row.total}`);
+      }
+      for (const track of report.tracks || []) {
+        lines.push(`· ${track.name} — ${track.exists ? '存在（本工具不接管）' : '未检测到'}`);
+      }
+      if (report.notes.length) lines.push('', ...report.notes);
+      maintOut(lines.join('\n'));
+      if (!report.ok) toast(`覆盖矩阵有 ${report.gaps.length} 处缺口`, true);
+    } finally {
+      setBusy($('maint-coverage'), false);
+    }
+  }
+
+  async function maintDedupe() {
+    setBusy($('maint-dedupe'), true);
+    try {
+      const plan = await post('/housekeeping/dedupe', { target: state.target });
+      if (!plan.removed) {
+        maintOut('没有重复备份：每份快照内容都不同。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '合并重复备份？',
+        message: `有 ${plan.removed} 份快照与更新的快照内容完全相同，可删除并释放 ${(plan.freedBytes / 1024 / 1024).toFixed(1)} MB。原始基准与用户目录不动。`,
+        confirmText: '合并',
+      });
+      if (!ok) return;
+      const done = await post('/housekeeping/dedupe', { target: state.target, apply: true });
+      maintOut(`已删除 ${done.removed} 份重复快照，释放 ${(done.freedBytes / 1024 / 1024).toFixed(1)} MB。`);
+    } finally {
+      setBusy($('maint-dedupe'), false);
+    }
+  }
+
+  async function maintProbe() {
+    setBusy($('maint-probe'), true);
+    try {
+      const current = await api(`/probe?target=${encodeURIComponent(state.target)}`);
+      if (current.active && current.status === 'pending') {
+        maintOut(`已有进行中的探针 ${current.nonce}。\n${current.note}\n\n${(current.steps || []).join('\n') || ''}`);
+        return;
+      }
+      const created = await post('/probe', { target: state.target });
+      maintOut(`探针 ${created.nonce} 已写入 ${created.files.length} 个受管块。\n\n${created.steps.join('\n')}`);
+    } finally {
+      setBusy($('maint-probe'), false);
+    }
+  }
+
+  async function maintProbeCheck() {
+    setBusy($('maint-probe-check'), true);
+    try {
+      const current = await api(`/probe?target=${encodeURIComponent(state.target)}`);
+      if (!current.active) {
+        maintOut('没有进行中的探针，先点「下探针」。');
+        return;
+      }
+      const reply = await promptDialog({
+        title: `校验探针 ${current.nonce}`,
+        message: '把客户端对「探针口令是什么？」的回复原文贴进来（只贴口令那段）。',
+        placeholder: current.nonce,
+      });
+      if (!reply) return;
+      const result = await post('/probe', { target: state.target, action: 'verify', reply });
+      maintOut(`${result.status}：${result.verdict}\n（nonce ${result.nonce}，块内${result.inBlock ? '仍在' : '已消失'}）`);
+      if (result.delivered) {
+        await post('/probe', { target: state.target, action: 'clear' });
+      }
+    } finally {
+      setBusy($('maint-probe-check'), false);
     }
   }
 
@@ -1149,6 +1230,10 @@
       ['maint-prune', maintPrune],
       ['maint-anchors', maintAnchors],
       ['maint-residue', maintResidue],
+      ['maint-coverage', maintCoverage],
+      ['maint-dedupe', maintDedupe],
+      ['maint-probe', maintProbe],
+      ['maint-probe-check', maintProbeCheck],
     ];
     for (const [id, fn] of maintBindings) {
       const node = $(id);

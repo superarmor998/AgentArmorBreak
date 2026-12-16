@@ -159,6 +159,62 @@
     });
   }
 
+  
+  
+  function promptDialog(options = {}) {
+    const dialog = document.getElementById('sa-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+      return Promise.resolve(window.prompt(options.message || options.title || '', options.placeholder || ''));
+    }
+    const titleEl = document.getElementById('sa-dialog-title');
+    const messageEl = document.getElementById('sa-dialog-message');
+    const okEl = document.getElementById('sa-dialog-ok');
+    const cancelEl = document.getElementById('sa-dialog-cancel');
+    if (titleEl) titleEl.textContent = options.title || '输入';
+    if (messageEl) messageEl.textContent = options.message || '';
+    if (okEl) { okEl.textContent = options.confirmText || '提交'; okEl.className = 'btn primary'; }
+    if (cancelEl) cancelEl.textContent = options.cancelText || '取消';
+
+    let input = document.getElementById('sa-dialog-input');
+    if (!input) {
+      input = document.createElement('input');
+      input.id = 'sa-dialog-input';
+      input.className = 'input';
+      input.type = 'text';
+      input.autocomplete = 'off';
+      messageEl?.insertAdjacentElement('afterend', input);
+    }
+    input.value = options.value || '';
+    input.placeholder = options.placeholder || '';
+    input.hidden = false;
+
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        okEl?.removeEventListener('click', onOk);
+        cancelEl?.removeEventListener('click', onCancel);
+        dialog.removeEventListener('cancel', onCancelEvent);
+        input.removeEventListener('keydown', onKey);
+        if (dialog.open) dialog.close();
+        resolve(value);
+      };
+      const onOk = () => finish(input.value.trim());
+      const onCancel = () => finish(null);
+      const onCancelEvent = event => { event.preventDefault(); finish(null); };
+      const onKey = event => {
+        if (event.key === 'Enter') { event.preventDefault(); onOk(); }
+      };
+      okEl?.addEventListener('click', onOk);
+      cancelEl?.addEventListener('click', onCancel);
+      dialog.addEventListener('cancel', onCancelEvent);
+      input.addEventListener('keydown', onKey);
+      dialog.showModal();
+      input.focus();
+    });
+  }
+
   function stream(path, { onEvent, onState } = {}) {
     let stopped = false;
     let controller = null;
@@ -233,7 +289,7 @@
   }
 
   window.SA = {
-    api, post, esc, icon, hydrateIcons, toast, confirmDialog,
+    api, post, esc, icon, hydrateIcons, toast, confirmDialog, promptDialog,
     fmtTime, fmtDateTime, fmtDuration, stream, download, jobStatusLabel, setBusy, token,
   };
 })();

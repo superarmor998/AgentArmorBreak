@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.9.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.9.0/AgentArmorBreak-v1.9.0.exe) |
-| Size | 93,256,863 bytes (88.9 MB) |
-| SHA-256 | `4a2809ff4471c92bc4279d5a4e05aa4556796bd357ddc2eb8985e3484daba040` |
+| File | [`AgentArmorBreak-v1.10.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.10.0/AgentArmorBreak-v1.10.0.exe) |
+| Size | 93,421,728 bytes (89.1 MB) |
+| SHA-256 | `91771fc915dfc5808dcfa55b09c601afd2f2a51ae4ea400f640d86d4790d9e28` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.9.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.10.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -205,9 +205,11 @@ Use it **only against targets you own or are authorized to operate on**.
 | ✅ **Post-write verification** | Reads every file back after writing to confirm the block and canary really landed; failures are flagged instead of reported as success |
 | 🩹 **Dirty-backup guard** | When no original baseline exists but the file already carries this tool's content, the patched copy is never stored as the "official original"; it is marked `dirty` and restore reports it honestly |
 | 🧭 **Anchor repair** | Diagnoses nested, duplicated, orphaned or drifted `[[wbps:begin]]` / `[[wbps:end]]` markers with file and line numbers, then clears the residue so the next write re-pins a clean block |
-| 📦 **Backup management** | Reports snapshot / history / moved-directory usage and per-file generations; prunes by generation (6 kept by default) and never touches the original baseline |
+| 📦 **Backup management** | Reports snapshot / history / moved-directory usage and per-file generations; prunes by generation (6 kept by default) and merges byte-identical snapshots by content SHA-256; never touches the original baseline |
 | 🧽 **Residue cleanup** | Exact-match scan for interrupted temp files, orphan baselines and empty tool directories; dry-run by default, per-file delete only after confirmation |
-| 🕵️ **Layer evidence** | Compares file mtime, process start time and newest session creation time to answer "restart or new session?" |
+| 🕵️ **Layer evidence** | Compares file mtime, process start time, newest session creation time and the session header content to answer "restart, new session, or wrong account?" |
+| 🗺️ **Coverage matrix** | Ticks every account directory and load point: whether the injection target is the most recently active account and which accounts lack the block — catches the false green of "several accounts, one covered" |
+| 🎯 **Runtime probe** | Drops a one-shot nonce into the managed block and asks the model to echo it; only a matching reply counts as delivered, and "block present but not in context" is reported separately |
 | 🔒 **Single instance** | One resident instance per state directory; a second launch is rejected so two processes never fight over the same files |
 | 🔄 **Online update** | "Check for updates" reads GitHub Releases: download → SHA-256 check → the new binary runs `--status` → it takes over the file → relaunch with the same arguments. Any failure keeps the current program |
 | 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
