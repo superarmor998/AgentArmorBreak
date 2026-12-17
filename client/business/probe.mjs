@@ -60,6 +60,33 @@ function trendOf(list) {
   return trend;
 }
 
+
+
+function trendVerdictOf(list) {
+  const recent = (list || []).slice(-3);
+  if (!recent.length) {
+    return { state: 'unverified', delivered: 0, window: 0, note: '还没有探针记录，先下探针并回贴一次回复。' };
+  }
+  const delivered = recent.filter(item => item.status === 'delivered').length;
+  const last = recent[recent.length - 1]?.status || 'none';
+  if (recent.length >= 2 && recent.slice(-2).every(item => item.status === 'delivered')) {
+    return { state: 'stable', delivered, window: recent.length, note: '最近两轮都送达，注入链路稳定。' };
+  }
+  if (list.some(item => item.status === 'delivered') && last !== 'delivered') {
+    return {
+      state: 'regressed', delivered, window: recent.length,
+      note: '之前送达过、最近一轮未送达：按回归处理，先查会话是否新建、受管块是否被覆盖。',
+    };
+  }
+  if (recent.length >= 3 && delivered === 0) {
+    return {
+      state: 'failing', delivered, window: recent.length,
+      note: '连续三轮未送达：先重新写入配置，再确认受管块确实落在文件里。',
+    };
+  }
+  return { state: 'watching', delivered, window: recent.length, note: '样本还不够定论，再验一轮。' };
+}
+
 function writeState(state) {
   fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
   const temp = `${STATE_FILE}.tmp-${process.pid}-${Date.now()}`;
@@ -126,6 +153,7 @@ export function probeState(targetId = 'wb') {
       status: 'none',
       history,
       trend: trendOf(history),
+      health: trendVerdictOf(history),
       note: '没有进行中的探针。',
     };
   }
@@ -153,6 +181,7 @@ export function probeState(targetId = 'wb') {
     verifiedAt: entry.verifiedAt || null,
     history,
     trend: trendOf(history),
+    health: trendVerdictOf(history),
     question: '探针口令是什么？',
     steps: [
       `完全退出 ${target.name}（含托盘图标）并重新打开`,
@@ -262,6 +291,7 @@ export function verifyProbe(targetId, reply) {
     verifiedAt: entry.verifiedAt,
     history,
     trend: trendOf(history),
+    health: trendVerdictOf(history),
     
     stable: history.slice(-2).filter(item => item.status === 'delivered').length >= 2,
   };
@@ -279,6 +309,7 @@ export function probeHistory(targetId = 'wb') {
     count: history.length,
     history,
     trend,
+    health: trendVerdictOf(history),
     lastStatus: last?.status || 'none',
     note: history.length
       ? '历史最多保留 20 条；连续两轮 delivered 才算稳定送达。'

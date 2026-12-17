@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.13.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.13.0/AgentArmorBreak-v1.13.0.exe) |
-| Size | 93,708,960 bytes (89.4 MB) |
-| SHA-256 | `a09ad76325ca9d0ce234936c12b29ee69ced75f32bdf75ecf2e3eb2a835fd212` |
+| File | [`AgentArmorBreak-v1.14.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.14.0/AgentArmorBreak-v1.14.0.exe) |
+| Size | 93,760,672 bytes (89.4 MB) |
+| SHA-256 | `77d6e36ba103e3eb78a13985be5f47f376a76fa7acee3e30c0d90ae7db834f8d` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.13.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.14.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -227,6 +227,9 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧰 **Recon toolbox** | Nine read-only single-target actions queued in the background (concurrency 3), exportable to Markdown |
 | 🚧 **Terms gate** | The checkbox unlocks only at the bottom of the terms; every start requires re-confirmation |
 | 🛡️ **Local protection** | Integrity manifest + source tripwires, machine-fingerprint binding, state plane with a hash-chained ledger, watchdog, anti-debug and preload-injection checks, strike lock |
+| 🔐 **Secret health check** | `--secret-scan` scans session snapshots read-only for key shapes (sk-/ghp_/AKIA/JWT/key-value pairs) and masks every hit; `--secret-clean` is a dry run by default and then moves matching snapshots into a quarantine folder with a manifest (original path + SHA-256) so they can be moved back |
+| 🧱 **Write guards** | Unreadable encodings are skipped without touching a byte (GBK / UTF-16 / binary); before writing, the previous SHA detects external edits — outside-block edits stay intact and are reported, whole-file layers record a conflict |
+| 🛡️ **Control-plane hardening** | Every console request checks the loopback peer and Host header (DNS-rebinding guard); a busy port rolls over to the next free one; audit entries are redacted before they hit disk |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 
 ---

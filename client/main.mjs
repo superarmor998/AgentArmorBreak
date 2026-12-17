@@ -56,6 +56,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
+import { cleanSecretSpill, scanSecretLeaks } from './business/secretcheck.mjs';
 
 
 function logLine(msg) {
@@ -161,7 +162,8 @@ export async function bootstrap(opts = {}) {
     }
     return die('控制台启动失败', err.message);
   }
-  if (opts.port) relaunchArgs = ['--port', String(consoleSrv.port)];
+  if (opts.port || consoleSrv.fallback) relaunchArgs = ['--port', String(consoleSrv.port)];
+  if (consoleSrv.fallback) logLine(`端口 ${opts.port || '默认'} 被占用，已顺延到 ${consoleSrv.port}`);
   if (opts.openBrowser === false) relaunchArgs.push('--no-browser');
 
   
@@ -814,6 +816,30 @@ if (isEntry) {
       throw new Error(`未知子命令：${sub}（new / show / verify / clear）`);
     } catch (err) {
       console.error(`探针失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--secret-scan') {
+    
+    try {
+      const result = scanSecretLeaks({
+        deep: argv.includes('--deep'),
+        limit: argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : undefined,
+      });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.totals.hits > 0 ? 1 : 0);
+    } catch (err) {
+      console.error(`密钥体检失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--secret-clean') {
+    
+    try {
+      const apply = argv.includes('--yes');
+      const result = cleanSecretSpill({ apply });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.failed?.length ? 2 : 0);
+    } catch (err) {
+      console.error(`快照清理失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--dedupe') {

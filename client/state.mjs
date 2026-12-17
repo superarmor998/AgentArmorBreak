@@ -4,12 +4,15 @@ import path from 'node:path';
 
 import { nowSec } from '../shared/crypto.mjs';
 import { APP_DIR_NAME, LEGACY_APP_DIR_NAMES } from './config.mjs';
+import { sanitizeAuditEntry } from './business/redact.mjs';
 
 export const GUARD_SALT = 'wb-prompt-suite-guard-v1';
 
 let migrateChecked = false;
 
 export function stateDir() {
+  
+  if (process.env.SAW_STATE_DIR) return path.resolve(process.env.SAW_STATE_DIR);
   if (!migrateChecked) {
     migrateChecked = true;
     migrateLegacyStateDir();
@@ -71,7 +74,9 @@ export function appendAudit(entry) {
     fs.mkdirSync(dir, { recursive: true });
     const d = new Date();
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const line = `${JSON.stringify({ at: nowSec(), ...entry })}\n`;
+    
+    const safe = sanitizeAuditEntry(entry);
+    const line = `${JSON.stringify({ at: nowSec(), ...safe })}\n`;
     fs.appendFileSync(path.join(dir, `console-${day}.jsonl`), line, 'utf8');
   } catch { }
 }

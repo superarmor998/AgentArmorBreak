@@ -8,8 +8,8 @@ import {
   CHANNEL, WORKBUDDY_HOME,
 } from './business/config.mjs';
 import {
-  HttpError, applySecurityHeaders, clientIp, rateLimit, readJson, readToken, sameOrigin,
-  sendError, sendJson, serveStatic, tokenMatches,
+  HttpError, applySecurityHeaders, clientIp, hostHeaderAllowed, isLoopbackAddress, rateLimit,
+  readJson, readToken, sameOrigin, sendError, sendJson, serveStatic, tokenMatches,
 } from './business/http-util.mjs';
 import { bus } from './business/bus.mjs';
 import { ackTerms, sessionConsentedNow, termsState } from './terms-gate.mjs';
@@ -62,6 +62,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
+import { cleanSecretSpill, scanSecretLeaks } from './business/secretcheck.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -98,6 +99,8 @@ const log = (...args) => console.log(new Date().toISOString(), ...args);
 export function createConsoleServer(opts = {}) {
   const token = opts.token || crypto.randomBytes(16).toString('hex');
   const port = Number(opts.port) || PORT;
+  let actualPort = port;
+  let fallback = false;
   let onExit = opts.onExit || null;
   const readOnlyMode = opts.readOnly && typeof opts.readOnly === 'object' ? opts.readOnly : null;
   
@@ -273,7 +276,18 @@ export function createConsoleServer(opts = {}) {
       if (!dryRun && result.dirty?.length) {
         event('inject', `${result.dirty.length} 个文件没有官方原版基准，已标记为不可精确还原`, 'warn');
       }
-      audit('inject', { target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [], requireClosed });
+      if (!dryRun && result.conflicts?.length) {
+        event('inject', `${result.conflicts.length} 个文件上次写入后被外部改动，已留冲突快照`, 'warn');
+      }
+      if (!dryRun && result.skippedEncoding?.length) {
+        event('inject', `${result.skippedEncoding.length} 个文件不是干净 UTF-8，已跳过不写`, 'warn');
+      }
+      audit('inject', {
+        target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [],
+        conflicts: (result.conflicts || []).map(item => ({ rel: item.rel, kind: item.kind })),
+        skippedEncoding: (result.skippedEncoding || []).map(item => ({ rel: item.rel, reason: item.reason })),
+        requireClosed,
+      });
       return sendJson(res, result);
     }
     if (pathname === '/api/injection/restore' && method === 'POST') {
@@ -573,6 +587,27 @@ export function createConsoleServer(opts = {}) {
       }
       return sendJson(res, result);
     }
+    if (pathname === '/api/secret/scan' && method === 'GET') {
+      return sendJson(res, await guard(() => scanSecretLeaks({
+        deep: url.searchParams.get('deep') === '1',
+        limit: Number(url.searchParams.get('limit')) || undefined,
+      })));
+    }
+    if (pathname === '/api/secret/clean' && method === 'POST') {
+      const body = await readJson(req);
+      const apply = Boolean(body.apply);
+      const result = await guard(() => cleanSecretSpill({ apply }));
+      audit('secret-clean', {
+        apply,
+        count: result.count,
+        moved: (result.moved || []).map(item => item.rel),
+        failed: result.failed?.length || 0,
+      });
+      if (apply && result.count) {
+        event('secret', `快照隔离：${result.count} 个含密钥形态的快照已挪进隔离目录`, 'warn');
+      }
+      return sendJson(res, result);
+    }
     if (pathname === '/api/audit' && method === 'GET') {
       return sendJson(res, { items: auditList(Number(url.searchParams.get('limit')) || 100) });
     }
@@ -759,6 +794,15 @@ export function createConsoleServer(opts = {}) {
 
   const server = http.createServer((req, res) => {
     applySecurityHeaders(res);
+    
+    if (!isLoopbackAddress(req.socket?.remoteAddress)) {
+      sendError(res, 403, '仅允许本机回环地址访问控制台', 'FORBIDDEN_PEER');
+      return;
+    }
+    if (!hostHeaderAllowed(req)) {
+      sendError(res, 403, 'Host 头不在本机允许列表（127.0.0.1 / localhost / ::1）', 'BAD_HOST');
+      return;
+    }
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     dispatch(req, res, url).catch((error) => {
       if (res.headersSent) {
@@ -774,27 +818,45 @@ export function createConsoleServer(opts = {}) {
     });
   });
 
+  let probing = false;
   server.on('error', (error) => {
+    if (probing && error.code === 'EADDRINUSE') return;
     if (opts.onError) opts.onError(error);
     else log('SERVER ERROR', error.message);
   });
 
   return {
     token,
-    get port() { return port; },
+    get port() { return actualPort; },
+    get fallback() { return fallback; },
     server,
     set onExit(fn) { onExit = fn; },
-    listen() {
-      return new Promise((resolve, reject) => {
-        const onError = (error) => { server.off('listening', onListening); reject(error); };
+    
+    
+    listen(span = 8) {
+      const tryPort = (candidate, left) => new Promise((resolve, reject) => {
+        const onError = (error) => {
+          server.off('listening', onListening);
+          if (error.code === 'EADDRINUSE' && left > 0 && candidate < 65535) {
+            resolve(tryPort(candidate + 1, left - 1));
+            return;
+          }
+          probing = false;
+          reject(error);
+        };
         const onListening = () => {
           server.off('error', onError);
-          resolve(`http://127.0.0.1:${port}`);
+          probing = false;
+          actualPort = candidate;
+          fallback = candidate !== port;
+          resolve(`http://127.0.0.1:${actualPort}`);
         };
+        probing = true;
         server.once('error', onError);
         server.once('listening', onListening);
-        server.listen(port, '127.0.0.1');
+        server.listen(candidate, '127.0.0.1');
       });
+      return tryPort(port, Math.max(0, Number(span) || 0));
     },
       close() {
       return new Promise((resolve) => {

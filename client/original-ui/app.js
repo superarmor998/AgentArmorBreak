@@ -308,6 +308,51 @@
     }
   }
 
+  async function maintSecretScan() {
+    setBusy($('maint-secret-scan'), true);
+    try {
+      const report = await api('/secret/scan');
+      const scanned = report.scanned || {};
+      const totals = report.totals || {};
+      if (!totals.hits) {
+        maintOut(`密钥体检：扫描 ${scanned.files || 0} 个快照文件（${((scanned.bytes || 0) / 1024).toFixed(1)} KB），未发现密钥形态。`);
+        return;
+      }
+      const lines = [`密钥体检：${totals.filesWithHits} 个文件命中 ${totals.hits} 处（脱敏展示）`];
+      for (const item of report.findings.slice(0, 6)) {
+        const kinds = item.kinds.map(kind => `${kind.kind}×${kind.count}(${kind.samples[0] || '***'})`).join('，');
+        lines.push(`${item.rel}：${kinds}`);
+      }
+      if (report.findings.length > 6) lines.push(`… 另有 ${report.findings.length - 6} 个文件`);
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-secret-scan'), false);
+    }
+  }
+
+  async function maintSecretClean() {
+    setBusy($('maint-secret-clean'), true);
+    try {
+      const plan = await post('/secret/clean', { apply: false });
+      if (!plan.count) {
+        maintOut('没有需要隔离的快照。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '隔离含密钥形态的快照？',
+        message: `将把 ${plan.count} 个快照文件（共 ${(plan.bytes / 1024).toFixed(1)} KB）挪进隔离目录，原文件名与 sha256 记在清单里，可随时搬回；不删除任何文件。`,
+        confirmText: '隔离',
+      });
+      if (!ok) return;
+      const done = await post('/secret/clean', { apply: true });
+      maintOut(`已隔离 ${done.count} 个快照${done.failed?.length ? `，${done.failed.length} 个失败` : ''}`
+        + `${done.quarantineDir ? ` → ${done.quarantineDir}` : ''}；剩余命中 ${done.remaining ?? 0} 个文件。`);
+      await loadStatus();
+    } finally {
+      setBusy($('maint-secret-clean'), false);
+    }
+  }
+
   async function maintCoverage() {
     setBusy($('maint-coverage'), true);
     try {
@@ -1311,6 +1356,8 @@
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],
       ['maint-probe-check', maintProbeCheck],
+      ['maint-secret-scan', maintSecretScan],
+      ['maint-secret-clean', maintSecretClean],
     ];
     for (const [id, fn] of maintBindings) {
       const node = $(id);

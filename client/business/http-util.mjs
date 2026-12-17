@@ -130,6 +130,31 @@ export function sameOrigin(req) {
   }
 }
 
+
+
+
+export function isLoopbackAddress(address) {
+  const addr = String(address || '').toLowerCase();
+  if (!addr) return false;
+  if (addr === '::1') return true;
+  if (addr.startsWith('::ffff:')) return isLoopbackAddress(addr.slice(7));
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(addr);
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+export function hostHeaderAllowed(req) {
+  const raw = req.headers.host;
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  let hostname;
+  try {
+    hostname = new URL(`http://${raw.trim()}`).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return LOOPBACK_HOSTS.has(hostname);
+}
+
 export function tokenMatches(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
   const a = crypto.createHash('sha256').update(provided).digest();

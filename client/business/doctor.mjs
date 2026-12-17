@@ -19,7 +19,7 @@ import {
 import { classifyIntegrity, describeReason, reasonTitle } from '../reasons.mjs';
 import { fingerprint } from '../fingerprint.mjs';
 import { planeMeta, TAMPER_LOCK_THRESHOLD } from '../ledger.mjs';
-import { personalDir } from './injector.mjs';
+import { personalDir, passportState } from './injector.mjs';
 import { diagnoseAnchors } from './anchors.mjs';
 import { backupUsage } from './backups.mjs';
 import { RULE_FILES } from './rules-content.mjs';
@@ -329,6 +329,26 @@ function checkBackups() {
 }
 
 
+function checkConflicts() {
+  const hits = [];
+  for (const id of ['wb', 'dsh', 'codex', 'claude', 'zcode', 'cursor']) {
+    let state;
+    try { state = passportState(id); } catch { continue; }
+    for (const item of state.files || []) {
+      if (item.conflict) hits.push(`${id}:${path.basename(String(item.rel))}:${item.conflict.kind}`);
+    }
+  }
+  if (hits.length) {
+    return finding(
+      'warn',
+      `有 ${hits.length} 个文件上次写入后被外部改动`,
+      `${hits.slice(0, 4).join('，')}${hits.length > 4 ? ' 等' : ''}。重新注入会保留块外内容并留冲突快照；还原仍按基准走。`,
+    );
+  }
+  return finding('info', '无外部改动冲突', '护照里没有待处理的冲突标记。');
+}
+
+
 function checkPort() {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port: PORT });
@@ -372,6 +392,7 @@ export async function runDoctor() {
     push(checkGuardConfig());
     push(checkRules());
     push(checkAnchors());
+    push(checkConflicts());
     push(checkBackups());
     push(await checkPort());
   } catch (err) {

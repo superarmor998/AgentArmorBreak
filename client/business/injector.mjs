@@ -336,6 +336,26 @@ function composeContent(target, rel, text) {
   return target.wrap(rel, text);
 }
 
+
+
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function readStrict(file) {
+  let buffer;
+  try {
+    buffer = fs.readFileSync(file);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { exists: false, ok: true, text: '', reason: '' };
+    return { exists: true, ok: false, text: '', reason: `unreadable:${error?.code || 'error'}` };
+  }
+  if (buffer.includes(0)) return { exists: true, ok: false, text: '', reason: 'binary' };
+  try {
+    return { exists: true, ok: true, text: UTF8_STRICT.decode(buffer), reason: '' };
+  } catch {
+    return { exists: true, ok: false, text: '', reason: 'not-utf8' };
+  }
+}
+
 export function injectLayer(layer = 'all', content, opts = {}) {
   const target = targetById(opts.target || 'wb');
   const dryRun = Boolean(opts.dryRun);
@@ -359,6 +379,9 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   const dirty = [];
   const repaired = [];
   const skippedLayers = [];
+  const skippedEncoding = [];
+  const conflicts = [];
+  const outsideEdits = [];
 
   const passport = readPassport(target.id);
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
@@ -381,14 +404,18 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       const file = resolveFile(target, meta.root, rel);
       const perFile = custom ? text : (ruleContent(rel) || text);
       const entry = passport.entries[relFull];
+      const currentRead = readStrict(file);
+      if (!currentRead.ok) {
+        skippedEncoding.push({ rel: relFull, reason: currentRead.reason });
+        continue;
+      }
 
       let next;
       let tail = null;
       let legacy = false;
       let hadBlock = false;
       if (meta.mode === 'block') {
-        let current = '';
-        try { current = fs.readFileSync(file, 'utf8'); } catch { }
+        let current = currentRead.text;
         hadBlock = WBPS_BLOCK_RE.test(current);
         
         
@@ -410,15 +437,13 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         if (!custom && target.modeTarget && normRel(rel) === target.modeTarget) {
           next = applyModeBlock(next);
         }
-        if (meta.append && fs.existsSync(file) && !custom) {
-          next = `${fs.readFileSync(file, 'utf8')}\n\n${meta.content()}`;
+        if (meta.append && currentRead.exists && !custom) {
+          next = `${currentRead.text}\n\n${meta.content()}`;
         }
       }
 
       if (dryRun) {
-        const exists = fs.existsSync(file);
-        const current = exists ? fs.readFileSync(file, 'utf8') : '';
-        if (current === next) skipped.push(relFull);
+        if (currentRead.exists && currentRead.text === next) skipped.push(relFull);
         else changed.push({ layer: id, file, rel: relFull, mode: meta.mode });
         continue;
       }
@@ -428,6 +453,26 @@ export function injectLayer(layer = 'all', content, opts = {}) {
 
       const heal = healBaseline(target, relFull, file, entry, canary);
       if (heal) healed.push({ rel: relFull, archived: heal.archived });
+
+      
+      
+      const currentSha = currentRead.exists ? shaText(currentRead.text) : null;
+      const storedTail = !heal && entry && typeof entry.tail === 'string' ? entry.tail : (typeof tail === 'string' ? tail : '\n');
+      if (meta.mode === 'block' && hadBlock && entry && entry.outsideSha) {
+        const outsideNow = shaText(stripManagedBlock(currentRead.text, storedTail));
+        if (outsideNow !== entry.outsideSha) {
+          outsideEdits.push({ rel: relFull, kind: 'outside-block-edit' });
+        }
+      }
+      let conflict = null;
+      if (!heal && entry && entry.sha && currentRead.exists && currentSha !== entry.sha) {
+        if (meta.mode === 'block') {
+          if (!hadBlock && !legacy) conflict = { rel: relFull, kind: 'block-removed', expectedSha: entry.sha, actualSha: currentSha };
+        } else {
+          conflict = { rel: relFull, kind: 'external-edit', expectedSha: entry.sha, actualSha: currentSha };
+        }
+      }
+      if (conflict) conflicts.push(conflict);
 
       const backup = backupFile(target, relFull, file, entry, canary);
       if (backup.snapshot) backups.push(backup.snapshot);
@@ -454,13 +499,19 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         existed: heal ? true : (entry ? Boolean(entry.existed) : backup.existed),
         
         
-        tail: !heal && entry && typeof entry.tail === 'string' ? entry.tail : tail,
+        tail: storedTail,
         
         legacy: legacy || Boolean(entry && entry.legacy),
         
         dirty: Boolean(backup.dirty || (entry && entry.dirty)),
         anchorKind,
         anchorLine,
+        
+        sha: shaText(next),
+        outsideSha: meta.mode === 'block' ? shaText(stripManagedBlock(next, storedTail)) : null,
+        conflict: conflict
+          ? { kind: conflict.kind, at: new Date().toISOString(), actualSha: conflict.actualSha }
+          : null,
         at: new Date().toISOString(),
       };
       changed.push({
@@ -499,6 +550,9 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     healed,
     skipped,
     skippedLayers,
+    skippedEncoding,
+    conflicts,
+    outsideEdits,
     dirty,
     repaired,
     verified: dryRun ? null : verifyInjected(changed, target),
@@ -696,6 +750,8 @@ export function passportState(targetId = 'wb') {
     dirty: Boolean(entry.dirty),
     anchorKind: entry.anchorKind || null,
     anchorLine: entry.anchorLine ?? null,
+    conflict: entry.conflict || null,
+    sha: entry.sha || null,
     at: entry.at,
   }));
   return {

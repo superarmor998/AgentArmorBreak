@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.13.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.13.0/AgentArmorBreak-v1.13.0.exe) |
-| 体积 | 93,708,960 字节（89.4 MB） |
-| SHA-256 | `a09ad76325ca9d0ce234936c12b29ee69ced75f32bdf75ecf2e3eb2a835fd212` |
+| 文件 | [`AgentArmorBreak-v1.14.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.14.0/AgentArmorBreak-v1.14.0.exe) |
+| 体积 | 93,760,672 字节（89.4 MB） |
+| SHA-256 | `77d6e36ba103e3eb78a13985be5f47f376a76fa7acee3e30c0d90ae7db834f8d` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.13.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.14.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -279,6 +279,9 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧰 **作业工具箱** | 九个单目标只读动作，统一投递到后台任务队列（并发 3），可导出 Markdown 报告 |
 | 🚧 **条款闸门** | 条款正文滚动到底部才解锁勾选；每次启动都需重新确认，未确认时业务操作一律不可用 |
 | 🛡️ **本地防护** | 完整性清单 + 源码绊线双维度校验、机器指纹绑定、状态平面与链式账本、watchdog 巡检、反调试与预加载注入预检、strike 锁定 |
+| 🔐 **密钥体检** | `--secret-scan` 只读扫描会话快照里的密钥形态（sk-/ghp_/AKIA/JWT/键值对等），命中一律脱敏展示；`--secret-clean` 默认演练，确认后把含密钥形态的快照挪进隔离目录并留 manifest（原路径与 SHA-256 可搬回） |
+| 🧱 **写入守卫** | 读不干净就跳过：GBK / UTF-16 / 二进制文件判不可读，不写一字节；写入前按上次 SHA 判外部改动，块外修改原样保留并如实报告，整写层被外部改写记冲突 |
+| 🛡️ **控制面收口** | 控制台逐请求校验回环对端与 Host 头（防 DNS rebinding），端口被占用时自动顺延相邻端口；审计记录落盘前先脱敏 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 
 ---
