@@ -44,7 +44,9 @@ export function qualityGate() {
     issues.push(`载荷自证未载入：${attest.verdict}`);
   }
 
-  const missingTotal = rearm.targets.reduce((sum, t) => sum + (t.missing ? t.missing.length : 0), 0);
+  
+  const activeRearm = rearm.targets.filter(t => !t.paused);
+  const missingTotal = activeRearm.reduce((sum, t) => sum + (t.missing ? t.missing.length : 0), 0);
   if (missingTotal > 0) {
     code = Math.max(code, CODE.fixable);
     issues.push(`受管块缺失 ${missingTotal} 处，执行 --rearm --yes 可修`);
@@ -70,6 +72,7 @@ export function qualityGate() {
       integrity: integrity.ok,
       attest: attest.verdict,
       rearmMissing: missingTotal,
+      paused: rearm.targets.filter(t => t.paused).map(t => t.target),
       systemTierPending: tier.totals.pending,
       systemTierPatched: tier.totals.patched,
       budgetOver: budget.over,

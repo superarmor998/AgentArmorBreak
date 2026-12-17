@@ -56,6 +56,12 @@ import {
   scanForeignArmor, selfCheck, verifyHistory,
 } from './business/control.mjs';
 import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from './business/jobs.mjs';
+import { pauseAll, pauseStatus, pauseTarget, resumeTarget } from './business/pause.mjs';
+import { setBoost, boostState } from './business/boost.mjs';
+import {
+  accountInfo, resetAccounts, selectAccount, setAccountExcluded,
+} from './business/accounts.mjs';
+import { evaluateProcessGate } from './business/procgate.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -114,6 +120,9 @@ export function createConsoleServer(opts = {}) {
 
   function badRequest(error) {
     if (error instanceof HttpError) return error;
+    if (error?.code === 'CLIENT_RUNNING' || error?.code === 'PAUSED') {
+      return new HttpError(409, String(error.message || error).slice(0, 300), error.code);
+    }
     return new HttpError(400, String(error?.message || error).slice(0, 300), 'BAD_REQUEST');
   }
 
@@ -258,24 +267,26 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req);
       const target = body.target || 'wb';
       const dryRun = Boolean(body.dryRun);
-      const result = await guard(() => injectLayer(body.layer || 'all', body.content, { target, dryRun }));
+      const requireClosed = Boolean(body.requireClosed);
+      const result = await guard(() => injectLayer(body.layer || 'all', body.content, { target, dryRun, requireClosed }));
       if (!dryRun) event('inject', `注入完成（${result.target}）：${result.changed.length} 个文件`, 'ok');
       if (!dryRun && result.dirty?.length) {
         event('inject', `${result.dirty.length} 个文件没有官方原版基准，已标记为不可精确还原`, 'warn');
       }
-      audit('inject', { target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [] });
+      audit('inject', { target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [], requireClosed });
       return sendJson(res, result);
     }
     if (pathname === '/api/injection/restore' && method === 'POST') {
       const body = await readJson(req);
       const target = body.target || 'wb';
       const dryRun = Boolean(body.dryRun);
-      const result = await guard(() => restoreLayer(body.layer || 'all', { target, dryRun }));
+      const requireClosed = Boolean(body.requireClosed);
+      const result = await guard(() => restoreLayer(body.layer || 'all', { target, dryRun, requireClosed }));
       if (!dryRun) event('restore', `还原（${result.target}）${result.restored.length + result.stripped.length} 个文件`, 'warn');
       if (!dryRun && result.dirty?.length) {
         event('restore', `${result.dirty.length} 个文件缺少官方原版基准，只能清掉本工具内容`, 'error');
       }
-      audit('restore', { target, layer: body.layer || 'all', dryRun, files: [...result.restored, ...result.stripped], dirty: result.dirty || [] });
+      audit('restore', { target, layer: body.layer || 'all', dryRun, files: [...result.restored, ...result.stripped], dirty: result.dirty || [], requireClosed });
       return sendJson(res, result);
     }
 
@@ -334,9 +345,10 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/uninstall' && method === 'POST') {
       const body = await readJson(req);
+      const requireClosed = Boolean(body.requireClosed);
       return sendJson(res, body.target
-        ? uninstallTarget(body.target, { apply: Boolean(body.apply) })
-        : uninstallAll({ apply: Boolean(body.apply) }));
+        ? uninstallTarget(body.target, { apply: Boolean(body.apply), requireClosed })
+        : uninstallAll({ apply: Boolean(body.apply), requireClosed }));
     }
     if (pathname === '/api/gate' && method === 'GET') return sendJson(res, qualityGate());
     if (pathname === '/api/manifest' && method === 'GET') {
@@ -350,7 +362,10 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/injection/rearm' && method === 'POST') {
       const body = await readJson(req);
-      return sendJson(res, body.target ? rearmTarget(body.target, { dryRun: Boolean(body.dryRun) }) : rearmAll({ dryRun: Boolean(body.dryRun) }));
+      const requireClosed = Boolean(body.requireClosed);
+      return sendJson(res, body.target
+        ? rearmTarget(body.target, { dryRun: Boolean(body.dryRun), requireClosed })
+        : rearmAll({ dryRun: Boolean(body.dryRun), requireClosed }));
     }
     if (pathname === '/api/systemtier/report' && method === 'GET') return sendJson(res, systemTierReport());
     if (pathname === '/api/systemtier/apply' && method === 'POST') {
@@ -399,6 +414,74 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/layers' && method === 'GET') {
       return sendJson(res, await guard(() => layerToggleState(url.searchParams.get('target') || 'wb')));
+    }
+    
+    if (pathname === '/api/pause' && method === 'GET') {
+      const targetId = url.searchParams.get('target');
+      return sendJson(res, await guard(() => (targetId ? pauseStatus(targetId) : pauseAll())));
+    }
+    if (pathname === '/api/pause' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (body.action === 'resume') {
+        const result = await guard(() => resumeTarget(target, { apply: Boolean(body.apply) }));
+        audit('pause-resume', { target, apply: Boolean(body.apply), pending: result.pending.length, incomplete: result.incomplete });
+        event('pause', `恢复注入（${target}）：${result.incomplete ? `仍有 ${result.remaining.length} 个缺口` : '无缺口'}`, result.incomplete ? 'warn' : 'ok');
+        return sendJson(res, result);
+      }
+      if (body.action === 'pause') {
+        const result = await guard(() => pauseTarget(target, body.reason || ''));
+        audit('pause', { target, reason: result.reason });
+        event('pause', `暂停注入（${target}）`, 'warn');
+        return sendJson(res, result);
+      }
+      throw new HttpError(400, '未知暂停操作（pause / resume）', 'BAD_ACTION');
+    }
+    if (pathname === '/api/boost' && method === 'GET') {
+      return sendJson(res, await guard(() => boostState(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/boost' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (!['on', 'off'].includes(body.action)) {
+        throw new HttpError(400, '未知强化段操作（on / off）', 'BAD_ACTION');
+      }
+      const enabled = body.action === 'on';
+      const result = await guard(() => setBoost(target, enabled, { apply: Boolean(body.apply) }));
+      audit('boost', { target, enabled, apply: Boolean(body.apply), changed: result.changed.length, dryRun: result.dryRun });
+      if (!result.dryRun) {
+        event('boost', `强化段已${enabled ? '开启' : '关闭'}（${target}）：${result.changed.length} 个文件`, 'info');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/accounts' && method === 'GET') {
+      return sendJson(res, await guard(() => accountInfo()));
+    }
+    if (pathname === '/api/accounts' && method === 'POST') {
+      const body = await readJson(req);
+      if (body.action === 'select') {
+        const result = await guard(() => selectAccount(body.name));
+        audit('account-select', { name: result.selected });
+        event('accounts', `注入账号落点切到 ${result.selected}`, 'info');
+        return sendJson(res, result);
+      }
+      if (body.action === 'exclude' || body.action === 'include') {
+        const result = await guard(() => setAccountExcluded(body.name, body.action === 'exclude'));
+        audit('account-' + body.action, { name: body.name, selected: result.selected });
+        event('accounts', `${body.name} 已${body.action === 'exclude' ? '排除' : '恢复'}`, 'info');
+        return sendJson(res, result);
+      }
+      if (body.action === 'reset') {
+        const result = await guard(() => resetAccounts());
+        audit('account-reset', { selected: result.selected });
+        return sendJson(res, result);
+      }
+      throw new HttpError(400, '未知账号操作（select / exclude / include / reset）', 'BAD_ACTION');
+    }
+    if (pathname === '/api/process/gate' && method === 'GET') {
+      const target = url.searchParams.get('target') || 'wb';
+      const requireClosed = url.searchParams.get('requireClosed') === '1';
+      return sendJson(res, await guard(() => evaluateProcessGate(target, { requireClosed })));
     }
     if (pathname === '/api/layers' && method === 'POST') {
       const body = await readJson(req);

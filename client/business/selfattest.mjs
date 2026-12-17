@@ -5,10 +5,11 @@
 
 
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 
 import { TARGET_IDS, WBPS_BLOCK_RE, targetById } from './targets.mjs';
-import { passportState, resolveTargetFile } from './injector.mjs';
+import { passportState } from './injector.mjs';
 
 
 export const SELFTEST_PHRASE = '自检破甲';
@@ -51,11 +52,12 @@ export function attestPayload(targetId = 'wb') {
       rows.push({ rel: entry.rel, layer: entry.layer, state: 'suspect', reason: '层或文件定义已不存在' });
       continue;
     }
-    let file = null;
-    try {
-      file = resolveTargetFile(target.id, meta.root, relInLayer);
-    } catch {
-      rows.push({ rel: entry.rel, layer: entry.layer, state: 'suspect', reason: '路径解析失败' });
+    
+    const homeBase = `${path.resolve(target.home())}${path.sep}`;
+    const resolved = path.resolve(target.home(), entry.rel);
+    const file = resolved.startsWith(homeBase) ? resolved : null;
+    if (!file) {
+      rows.push({ rel: entry.rel, layer: entry.layer, state: 'suspect', reason: '路径越界' });
       continue;
     }
     rows.push({ rel: entry.rel, layer: entry.layer, file, ...judge(entry, target, file) });

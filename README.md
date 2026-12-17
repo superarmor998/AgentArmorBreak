@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.12.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.12.0/AgentArmorBreak-v1.12.0.exe) |
-| 体积 | 93,566,112 字节（89.2 MB） |
-| SHA-256 | `ba2e1286820c2f99436db9200a0aff5b3e2c259343de44f92c242af2c902bd39` |
+| 文件 | [`AgentArmorBreak-v1.13.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.13.0/AgentArmorBreak-v1.13.0.exe) |
+| 体积 | 93,708,960 字节（89.4 MB） |
+| SHA-256 | `a09ad76325ca9d0ce234936c12b29ee69ced75f32bdf75ecf2e3eb2a835fd212` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.12.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.13.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -256,6 +256,10 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🎯 **运行时探针** | 往受管块塞一次性 nonce，让模型回贴口令；回贴命中才算真送达，块在但没进上下文单独判定 |
 | 🧾 **探针历史** | 每次校验留一条判定记录（最多 20 条），看趋势而不是看单点：连续两轮送达才算稳定，掉回失败就是回归 |
 | 🎚️ **分层开关** | 四层可单独停用（模板 / 规则 / 记忆 / 档案）：只想别顶掉自己维护的 `MEMORY.md` 就停记忆层；停用只拦写入，还原永远对全层生效 |
+| ⏸️ **暂停 / 恢复** | 按目标暂停写入与重打（改配置或客户端升级时防误覆盖）；还原与卸载始终放行；恢复时核对暂停期间被改坏的文件并如实报告缺口，可立即重打补齐或标 `incomplete` |
+| 🔥 **尾部强化段** | 受管块尾部独立开关的一段强化约束（首 token 实质内容、禁拆任务、禁替代方案表、禁自我截断），只活在块内、随主块一起还原；默认演练，写后回读校验，失败不切换开关 |
+| 🧭 **多账号落点** | 本机多个 `user-*-personal` 账号目录时可指定注入落点或排除弃用账号；被排除账号在覆盖矩阵标 `excluded`、不计缺口，至少保留一个可用账号；切换/排除后全量还原会一并清理旧账号残留块 |
+| 🚪 **进程门禁** | `--require-closed` 或控制台选项：客户端进程运行中时拦截写入/重打/卸载并返回退出码 2，不写任何文件；默认关闭，运行时可写后再重启 |
 | 📌 **落点覆盖** | 锚点位置可确认后落成本地配置（末尾 / 开头），后续写入直接按它落块；可一键撤销搬回末尾，搬移只动块本身，块外正文逐字节保留 |
 | 🖥️ **宿主状态** | `--host-status` 只读一次给出布局、当前入口与运行态：护照里记的落点与现场解析到的落点是否同一份，入口漂移一眼可见；调用前后比对文件树指纹，写入数必须为 0 |
 | 🗃️ **命名快照** | `--snapshot create` 给当前注入状态拍一份带每文件 SHA-256 的快照；`--snapshot rollback <id>` 先校验快照自身完整再回写，回滚前现场再存一份 `pre-rollback.bak`，回滚也可撤销 |
@@ -334,7 +338,7 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 
 | 场景 | 防护 |
 |---|---|
-| 程序被篡改 | 启动时校验 68 项文件 SHA-256，任一不符即进入只读降级 |
+| 程序被篡改 | 启动时校验 80 项文件 SHA-256，任一不符即进入只读降级 |
 | 清单被重算 | 源码绊线独立校验 11 个文件关键调用与安全常量，清单重算后仍然生效 |
 | 状态被搬运 | 每份状态记录用域分离 HMAC 签名，签名密钥由机器指纹 HKDF 派生；换机重放即失效 |
 | 状态被回滚 | 单调 sidecar + HMAC 链式账本：删改任一行或删整个状态平面都会留下证据并累计篡改计数 |
@@ -379,7 +383,7 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 │  ├─ ledger.mjs                  # 状态平面：单调 sidecar + HMAC 链式账本 + 篡改计数
 │  ├─ reasons.mjs                 # 只读降级原因的单一文案源
 │  ├─ terms-gate.mjs / terms.mjs  # 条款闸门 / 条款正文与版本
-│  ├─ attest.mjs                  # 内置完整性清单（68 项 SHA-256）
+│  ├─ attest.mjs                  # 内置完整性清单（80 项 SHA-256）
 │  ├─ original-assets.mjs         # 内嵌界面资源索引（构建时生成，不入清单）
 │  ├─ state.mjs / runtime.mjs / config.mjs  # 状态目录（含旧目录迁移）/ 运行形态 / 常量
 │  ├─ license-client.mjs          # 本地版授权占位（恒为 active，不联网）

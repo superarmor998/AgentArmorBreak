@@ -50,6 +50,12 @@ import {
   applySystemTier, restoreSystemTier, systemTierReport,
 } from './business/systemtier.mjs';
 import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './business/update.mjs';
+import { pauseAll, pauseTarget, resumeTarget } from './business/pause.mjs';
+import { boostState, setBoost } from './business/boost.mjs';
+import {
+  accountInfo, resetAccounts, selectAccount, setAccountExcluded,
+} from './business/accounts.mjs';
+import { evaluateProcessGate } from './business/procgate.mjs';
 
 
 function logLine(msg) {
@@ -539,13 +545,97 @@ if (isEntry) {
       console.error(`人设操作失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (['--pause', '--resume', '--pauses'].includes(argv[0])) {
+    
+    const sub = argv[0];
+    const ti = argv.indexOf('--target');
+    const positional = argv[1] && !argv[1].startsWith('--') ? argv[1] : null;
+    const targetId = positional || (ti >= 0 ? argv[ti + 1] : 'wb');
+    try {
+      if (sub === '--pauses') {
+        console.log(JSON.stringify(pauseAll(), null, 2));
+        process.exit(0);
+      }
+      if (sub === '--pause') {
+        const ri = argv.indexOf('--reason');
+        const result = pauseTarget(targetId, ri >= 0 ? String(argv[ri + 1] || '') : '');
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      const result = resumeTarget(targetId, { apply: argv.includes('--yes') });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`暂停/恢复失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--boost') {
+    
+    const sub = argv[1] || 'show';
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    try {
+      if (sub === 'show') {
+        const state = boostState(targetId);
+        console.log(JSON.stringify(state, null, 2));
+        process.exit(state.exitCode ?? 0);
+      }
+      if (!['on', 'off'].includes(sub)) throw new Error(`未知子命令：${sub}（show / on / off）`);
+      const result = setBoost(targetId, sub === 'on', { apply: argv.includes('--yes') });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`强化段操作失败：${err?.message || err}`);
+      process.exit(err?.code === 'PAUSED' ? 1 : 3);
+    }
+  } else if (argv[0] === '--accounts') {
+    
+    const sub = argv[1] || 'list';
+    try {
+      if (['list', 'show'].includes(sub)) {
+        console.log(JSON.stringify(accountInfo(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'select') {
+        console.log(JSON.stringify(selectAccount(argv[2]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'exclude' || sub === 'include') {
+        console.log(JSON.stringify(setAccountExcluded(argv[2], sub === 'exclude'), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'reset') {
+        console.log(JSON.stringify(resetAccounts(), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / select / exclude / include / reset）`);
+    } catch (err) {
+      console.error(`账号落点操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--process-gate') {
+    
+    const ti = argv.indexOf('--target');
+    try {
+      const gate = evaluateProcessGate(ti >= 0 ? argv[ti + 1] : 'wb', {
+        requireClosed: !argv.includes('--no-gate'),
+      });
+      console.log(JSON.stringify(gate, null, 2));
+      process.exit(gate.exitCode ?? 0);
+    } catch (err) {
+      console.error(`进程门禁检查失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv.includes('--uninstall')) {
     
     const apply = argv.includes('--yes');
+    const requireClosed = argv.includes('--require-closed');
     const ti = argv.indexOf('--target');
     const targetId = ti >= 0 ? argv[ti + 1] : null;
     try {
-      const result = targetId ? uninstallTarget(targetId, { apply }) : uninstallAll({ apply });
+      const result = targetId
+        ? uninstallTarget(targetId, { apply, requireClosed })
+        : uninstallAll({ apply, requireClosed });
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.exitCode ?? (result.success ? 0 : 1));
     } catch (err) {

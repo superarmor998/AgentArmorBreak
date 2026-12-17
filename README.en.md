@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.12.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.12.0/AgentArmorBreak-v1.12.0.exe) |
-| Size | 93,566,112 bytes (89.2 MB) |
-| SHA-256 | `ba2e1286820c2f99436db9200a0aff5b3e2c259343de44f92c242af2c902bd39` |
+| File | [`AgentArmorBreak-v1.13.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.13.0/AgentArmorBreak-v1.13.0.exe) |
+| Size | 93,708,960 bytes (89.4 MB) |
+| SHA-256 | `a09ad76325ca9d0ce234936c12b29ee69ced75f32bdf75ecf2e3eb2a835fd212` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.12.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.13.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -211,6 +211,10 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🗺️ **Coverage matrix** | Ticks every account directory and load point: whether the injection target is the most recently active account and which accounts lack the block — catches the false green of "several accounts, one covered" |
 | 🎯 **Runtime probe** | Drops a one-shot nonce into the managed block and asks the model to echo it; only a matching reply counts as delivered, and "block present but not in context" is reported separately |
 | 🔒 **Single instance** | One resident instance per state directory; a second launch is rejected so two processes never fight over the same files |
+| ⏸️ **Pause / resume** | Pause writes and re-arm per target while editing configs or during client updates; restore and uninstall stay available; resume verifies files changed during the pause, reports gaps, and can re-arm them immediately or mark `incomplete` |
+| 🔥 **Tail boost** | Independently toggled reinforcement segment at the tail of the managed block (first token must be substantive, no splitting the task, no alternative-plan tables, no self-truncation); lives inside the block and restores with it; dry-run by default, read-back verified, switch unchanged on failure |
+| 🧭 **Multi-account target** | With several `user-*-personal` directories, choose the injection target or exclude retired accounts; excluded accounts show as `excluded` in the coverage matrix and are not gaps, at least one account must remain; full restore also cleans blocks left in old accounts |
+| 🚪 **Process gate** | `--require-closed` or the console option blocks writes / re-arm / uninstall while the client process is running and exits with code 2 without touching files; off by default so runtime writes still work before a restart |
 | 🔄 **Online update** | "Check for updates" reads GitHub Releases: download → SHA-256 check → the new binary runs `--status` → it takes over the file → relaunch with the same arguments. Any failure keeps the current program |
 | 🎯 **Dual targets** | The same persona can target WorkBuddy or DeepSeek Harness; switch in the console, layer layout and backup suffix follow the target |
 | 🎚️ **Intensity tiers** | `lite / full / deep` analysis contracts injected into the rules layer |
@@ -262,7 +266,7 @@ byte-identical to its pre-injection state. A dry run writes nothing and records 
 
 | Scenario | Defense |
 |---|---|
-| Binary tampered | 47 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
+| Binary tampered | 80 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
 | Manifest recomputed | Source tripwires independently check 12 files / 40 critical calls and security constants, so a recomputed manifest is not enough |
 | State carried to another machine | Every state record is signed with domain-separated HMAC; the key is HKDF-derived from the machine fingerprint, so replay elsewhere fails |
 | State rolled back | Monotonic sidecar + HMAC hash-chained ledger: editing or deleting any line, or deleting the whole plane, leaves evidence and increments a tamper counter |
@@ -310,7 +314,7 @@ directly on Node.js):
 │  ├─ ledger.mjs                  # state plane: monotonic sidecar + HMAC chained ledger + tamper count
 │  ├─ reasons.mjs                 # single source of downgrade reason texts
 │  ├─ terms-gate.mjs / terms.mjs  # terms gate / terms body and version
-│  ├─ attest.mjs                  # built-in integrity manifest (47 SHA-256 entries)
+│  ├─ attest.mjs                  # built-in integrity manifest (80 SHA-256 entries)
 │  ├─ original-assets.mjs         # embedded UI asset index (generated at build time)
 │  ├─ state.mjs / runtime.mjs / config.mjs  # state dir / runtime shape / constants
 │  ├─ license-client.mjs          # local license placeholder (always active, offline)

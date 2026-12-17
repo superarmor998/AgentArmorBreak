@@ -215,6 +215,13 @@
               <button class="btn tiny" id="maint-probe" type="button"><span data-icon="radar" data-size="13"></span>下探针</button>
               <button class="btn tiny" id="maint-probe-check" type="button"><span data-icon="checkCircle" data-size="13"></span>校验探针</button>
             </div>
+            <p class="section-note">注入控制：暂停后写入与重打被拦截（还原照常）；尾部强化段独立开关，随受管块一起还原。</p>
+            <div class="btn-row">
+              <button class="btn tiny" id="maint-pause" type="button"><span data-icon="shield" data-size="13"></span>暂停注入</button>
+              <button class="btn tiny" id="maint-resume" type="button"><span data-icon="checkCircle" data-size="13"></span>恢复注入</button>
+              <button class="btn tiny" id="maint-boost-on" type="button"><span data-icon="chevron" data-size="13"></span>强化段·开</button>
+              <button class="btn tiny" id="maint-boost-off" type="button"><span data-icon="undo" data-size="13"></span>强化段·关</button>
+            </div>
             <p class="section-note mono" id="maint-out" style="white-space:pre-wrap">—</p>
             <details class="audit-box">
               <summary><span class="section-note">最近动作（审计记录）</span></summary>

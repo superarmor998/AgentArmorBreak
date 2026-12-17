@@ -209,6 +209,79 @@
     }
   }
 
+  async function maintPause() {
+    setBusy($('maint-pause'), true);
+    try {
+      const cur = await api(`/pause?target=${encodeURIComponent(state.target)}`);
+      if (cur.paused) {
+        maintOut(`已处于暂停状态：${cur.reason || '未填原因'}（${fmtDateTime(cur.at)}）。`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '暂停注入？',
+        message: '暂停后写入与重打会被拦截；还原与卸载仍然可用。恢复时可核对暂停期间是否被改坏。',
+        confirmText: '暂停',
+      });
+      if (!ok) return;
+      const done = await post('/pause', { target: state.target, action: 'pause', reason: '控制台手动暂停' });
+      maintOut(done.note || '已暂停注入。');
+    } finally {
+      setBusy($('maint-pause'), false);
+    }
+  }
+
+  async function maintResume() {
+    setBusy($('maint-resume'), true);
+    try {
+      const plan = await post('/pause', { target: state.target, action: 'resume', apply: false });
+      if (!plan.pending?.length) {
+        maintOut(plan.note || '已恢复注入。');
+        await loadStatus();
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '暂停期间有文件缺块',
+        message: `共 ${plan.pending.length} 个：${plan.pending.slice(0, 4).map(item => item.rel).join('、')}。立即重打补齐？`,
+        confirmText: '重打',
+      });
+      if (!ok) {
+        maintOut(plan.note || '已恢复注入，缺口待下次写入补齐。');
+        await loadStatus();
+        return;
+      }
+      const done = await post('/pause', { target: state.target, action: 'resume', apply: true });
+      maintOut(done.note || '恢复并重打完成。');
+      await loadStatus();
+    } finally {
+      setBusy($('maint-resume'), false);
+    }
+  }
+
+  async function maintBoost(enabled) {
+    const id = enabled ? 'maint-boost-on' : 'maint-boost-off';
+    setBusy($(id), true);
+    try {
+      const cur = await api(`/boost?target=${encodeURIComponent(state.target)}`);
+      if (cur.enabled === enabled && !cur.counts?.pending) {
+        maintOut(`强化段${enabled ? '已是开启状态' : '已关闭'}（块 ${cur.counts?.blocks ?? 0} 个，已带段 ${cur.counts?.boosted ?? 0} 个）。`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: enabled ? '开启尾部强化段？' : '关闭尾部强化段？',
+        message: enabled
+          ? `将在 ${cur.counts?.blocks ?? 0} 个受管块尾部追加约 ${cur.bytes} 字节强化段，随主块一起还原；块外内容不动。`
+          : `将从 ${cur.counts?.boosted ?? 0} 个受管块摘除强化段；主块与块外内容不动。`,
+        confirmText: enabled ? '开启' : '关闭',
+      });
+      if (!ok) return;
+      const done = await post('/boost', { target: state.target, action: enabled ? 'on' : 'off', apply: true });
+      maintOut(`强化段已${enabled ? '开启' : '关闭'}：改动 ${done.changed.length} 个文件，未变 ${done.unchanged.length} 个，跳过 ${done.skipped.length} 个。${done.hint || ''}`);
+      await loadStatus();
+    } finally {
+      setBusy($(id), false);
+    }
+  }
+
   async function maintResidue() {
     setBusy($('maint-residue'), true);
     try {
@@ -1230,6 +1303,10 @@
       ['maint-prune', maintPrune],
       ['maint-anchors', maintAnchors],
       ['maint-residue', maintResidue],
+      ['maint-pause', maintPause],
+      ['maint-resume', maintResume],
+      ['maint-boost-on', () => maintBoost(true)],
+      ['maint-boost-off', () => maintBoost(false)],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],

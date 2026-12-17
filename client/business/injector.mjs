@@ -19,6 +19,9 @@ import { recordRewrite } from './manifest.mjs';
 import { layerPriority } from './priority.mjs';
 import { disabledLayers } from './layers.mjs';
 import { placementOf } from './anchor-pins.mjs';
+import { isPaused } from './pause-state.mjs';
+import { boostEnabled, withBoostBody } from './boost.mjs';
+import { assertProcessGate } from './procgate.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -340,6 +343,15 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     throw new Error('content 必须是字符串');
   }
   const custom = typeof content === 'string' && content.trim() ? content.trim() : '';
+  
+  if (!dryRun) {
+    if (isPaused(target.id)) {
+      const error = new Error(`目标 ${target.name} 已暂停注入：先 --resume ${target.id} 再写入（还原不受暂停限制）。`);
+      error.code = 'PAUSED';
+      throw error;
+    }
+    assertProcessGate(target.id, { requireClosed: opts.requireClosed });
+  }
   const changed = [];
   const backups = [];
   const healed = [];
@@ -386,7 +398,9 @@ export function injectLayer(layer = 'all', content, opts = {}) {
           legacy = true;
         }
         
-        const body = custom || target.wrap(rel, perFile);
+        const rawBody = custom || target.wrap(rel, perFile);
+        
+        const body = boostEnabled(target.id) ? withBoostBody(rawBody) : rawBody;
         
         const applied = applyManagedBlock(current, body, placementOf(target.id, relFull));
         next = applied.text;
@@ -494,6 +508,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
 export function restoreLayer(layer = 'all', opts = {}) {
   const target = targetById(opts.target || 'wb');
   const dryRun = Boolean(opts.dryRun);
+  
+  if (!dryRun) assertProcessGate(target.id, { requireClosed: opts.requireClosed });
   const passport = readPassport(target.id);
   const restored = [];
   const missing = [];
@@ -504,13 +520,37 @@ export function restoreLayer(layer = 'all', opts = {}) {
 
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
 
+  const work = [];
+  const seen = new Set();
   for (const id of ids) {
     const meta = layerById(target, id);
     if (!meta) throw new Error(`未知注入层：${layer}`);
-    const canary = meta.canary || target.canary;
     for (const rel of meta.files) {
       const relFull = fullRel(target, meta.root, rel);
-      const file = resolveFile(target, meta.root, rel);
+      seen.add(relFull);
+      work.push({
+        relFull,
+        file: resolveFile(target, meta.root, rel),
+        canary: meta.canary || target.canary,
+      });
+    }
+  }
+  
+  
+  if (layer === 'all') {
+    const homeBase = `${path.resolve(target.home())}${path.sep}`;
+    for (const [relFull, entry] of Object.entries(passport.entries)) {
+      if (seen.has(relFull)) continue;
+      const meta = target.layers.find(item => item.id === entry.layer);
+      if (!meta) continue;
+      const file = path.resolve(target.home(), relFull);
+      if (!file.startsWith(homeBase)) continue;
+      work.push({ relFull, file, canary: meta.canary || target.canary, extra: true });
+    }
+  }
+
+  for (const item of work) {
+    const { relFull, file, canary } = item;
       const entry = passport.entries[relFull];
       if (!entry) {
         missing.push(relFull);
@@ -593,7 +633,6 @@ export function restoreLayer(layer = 'all', opts = {}) {
       delete passport.entries[relFull];
       if (entry.dirty) dirtyRestored.push(relFull);
       restored.push(relFull);
-    }
   }
 
   if (!dryRun) {

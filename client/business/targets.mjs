@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { WORKBUDDY_HOME } from './config.mjs';
 import { RULE_FILES, RULE_CONTENTS } from './rules-content.mjs';
 import { getLevel, renderContract } from './mode.mjs';
+import { wbSelectedAccount } from './accounts.mjs';
 
 
 
@@ -145,16 +146,9 @@ function listProcesses(imageName) {
 
 
 
+
 function wbPersonalDirName() {
-  try {
-    const entries = fs.readdirSync(WORKBUDDY_HOME, { withFileTypes: true });
-    const dir = entries
-      .filter(e => e.isDirectory() && /^user-.+-personal$/.test(e.name))
-      .sort((a, b) => a.name.localeCompare(b.name))[0];
-    return dir ? dir.name : null;
-  } catch {
-    return null;
-  }
+  return wbSelectedAccount();
 }
 
 function dshPromptContent() {

@@ -11,9 +11,12 @@
 
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { TARGET_IDS, WBPS_BLOCK_RE, targetById } from './targets.mjs';
 import { getInjectionStatus, injectLayer, passportState, resolveTargetFile } from './injector.mjs';
+import { isPaused } from './pause-state.mjs';
+import { evaluateProcessGate } from './procgate.mjs';
 
 function readText(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
@@ -37,6 +40,7 @@ export function rearmTarget(targetId = 'wb', opts = {}) {
   const state = passportState(target.id);
   const status = getInjectionStatus(target.id);
   const running = Array.isArray(status.pids) && status.pids.length > 0;
+  const paused = isPaused(target.id);
 
   const checked = [];
   const missing = [];
@@ -54,11 +58,14 @@ export function rearmTarget(targetId = 'wb', opts = {}) {
       checked.push({ rel: entry.rel, layer: entry.layer, state: 'unknown', reason: '层内文件已不存在' });
       continue;
     }
+    
+    
     let absolute = null;
-    try {
-      absolute = resolveTargetFile(target.id, meta.root, relInLayer);
-    } catch {
-      checked.push({ rel: entry.rel, layer: entry.layer, state: 'unknown', reason: '路径解析失败' });
+    const homeBase = `${path.resolve(target.home())}${path.sep}`;
+    const resolved = path.resolve(target.home(), entry.rel);
+    if (resolved.startsWith(homeBase)) absolute = resolved;
+    else {
+      checked.push({ rel: entry.rel, layer: entry.layer, state: 'unknown', reason: '路径越界' });
       continue;
     }
     const verdict = inspect(entry, target, absolute);
@@ -67,6 +74,44 @@ export function rearmTarget(targetId = 'wb', opts = {}) {
       missing.push({ rel: entry.rel, layer: entry.layer, reason: verdict.reason });
       layers.add(entry.layer);
     }
+  }
+
+  
+  let blocked = null;
+  let gate = null;
+  if (!dryRun) {
+    if (paused) {
+      blocked = 'paused';
+    } else {
+      gate = evaluateProcessGate(target.id, { requireClosed: opts.requireClosed });
+      if (gate.blocked) blocked = 'running';
+    }
+  }
+  if (blocked) {
+    const reason = blocked === 'paused'
+      ? `目标 ${target.name} 已暂停注入：先 --resume ${target.id} 再重打。`
+      : gate.reason;
+    return {
+      success: false,
+      dryRun,
+      blocked,
+      blockedReason: reason,
+      gate,
+      paused,
+      at: new Date().toISOString(),
+      target: target.id,
+      targetName: target.name,
+      running,
+      checked: checked.length,
+      inPlace: checked.filter(item => item.state === 'ok').length,
+      missing,
+      layers: [...layers],
+      rearmed: [],
+      failed: [],
+      exitCode: blocked === 'running' ? 2 : 1,
+      hint: reason,
+      note: reason,
+    };
   }
 
   const rearmed = [];
@@ -89,6 +134,7 @@ export function rearmTarget(targetId = 'wb', opts = {}) {
     target: target.id,
     targetName: target.name,
     running,
+    paused,
     checked: checked.length,
     inPlace: checked.filter(item => item.state === 'ok').length,
     missing,

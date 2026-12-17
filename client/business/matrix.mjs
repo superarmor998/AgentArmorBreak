@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { WBPS_BLOCK_RE, TARGET_IDS, probeTracks, targetById } from './targets.mjs';
 import { resolveTargetFile } from './injector.mjs';
+import { excludedAccounts } from './accounts.mjs';
 
 const ACCOUNT_RE = /^user-.+-personal$/;
 
@@ -71,34 +72,41 @@ function accountRows(target) {
     return { rows: [], active: null, lastActive: null };
   }
   
-  const active = names.length ? names[0] : null;
+  const excluded = new Set(excludedAccounts());
+  const eligible = names.filter(name => !excluded.has(name));
+  const active = (eligible.length ? eligible : names)[0] || null;
   const byActivity = names
+    .filter(name => !excluded.has(name))
     .map(name => ({ name, at: activityOf(path.join(home, name)) }))
     .sort((a, b) => b.at - a.at);
   const lastActive = byActivity.length && byActivity[0].at > 0 ? byActivity[0].name : null;
   const rows = names.map(name => {
     const dir = path.join(home, name);
     const files = ACCOUNT_FILES.map(rel => ({ rel, file: path.join(dir, rel), ...fileState(path.join(dir, rel), target.canary) }));
-    const verdict = verdictOf(files);
-    const isActive = name === active;
-    const isLastActive = name === lastActive;
+    const isExcluded = excluded.has(name);
+    const verdict = isExcluded ? 'excluded' : verdictOf(files);
+    const isActive = !isExcluded && name === active;
+    const isLastActive = !isExcluded && name === lastActive;
     return {
       id: `account:${name}`,
       kind: 'account',
       name,
       dir,
       active: isActive,
+      excluded: isExcluded,
       lastActive: isLastActive,
       exists: true,
       verdict,
       covered: files.filter(item => item.block && item.canary).length,
       total: files.length,
       files: files.map(({ rel, exists, block, canary, bytes, mtime }) => ({ rel, exists, block, canary, bytes, mtime })),
-      note: isActive
-        ? (isLastActive ? '当前注入落点，也是最近活跃账号' : '当前注入落点')
-        : (verdict === 'full'
-          ? '已覆盖（非注入落点）'
-          : (isLastActive ? '最近活跃账号，但没有受管块：客户端读不到本工具内容' : '未覆盖：切到该账号后读不到')),
+      note: isExcluded
+        ? '已在账号排除表中：不注入，不计入缺口'
+        : (isActive
+          ? (isLastActive ? '当前注入落点，也是最近活跃账号' : '当前注入落点')
+          : (verdict === 'full'
+            ? '已覆盖（非注入落点）'
+            : (isLastActive ? '最近活跃账号，但没有受管块：客户端读不到本工具内容' : '未覆盖：切到该账号后读不到'))),
     };
   });
   return { rows, active, lastActive };
@@ -161,15 +169,17 @@ export function coverageMatrix(targetId = 'wb') {
     partial: rows.filter(item => item.verdict === 'partial').length,
     unmanaged: rows.filter(item => item.verdict === 'unmanaged').length,
     absent: rows.filter(item => item.verdict === 'absent').length,
+    excluded: rows.filter(item => item.verdict === 'excluded').length,
     accounts: accounts.rows.length,
     accountsCovered: accounts.rows.filter(item => item.verdict === 'full').length,
+    accountsExcluded: accounts.rows.filter(item => item.verdict === 'excluded').length,
     tracks: tracks.length,
     tracksPresent: tracks.filter(item => item.exists).length,
   };
 
   
   const gaps = rows
-    .filter(item => item.exists && item.verdict !== 'full')
+    .filter(item => item.exists && item.verdict !== 'full' && item.verdict !== 'excluded')
     .map(item => ({
       id: item.id,
       kind: item.kind,
@@ -179,12 +189,16 @@ export function coverageMatrix(targetId = 'wb') {
     }));
 
   
-  const multiAccount = counts.accounts > 1 && counts.accountsCovered < counts.accounts;
+  const activeAccounts = counts.accounts - counts.accountsExcluded;
+  const multiAccount = activeAccounts > 1 && counts.accountsCovered < activeAccounts;
   const mismatch = accounts.lastActive && accounts.active && accounts.lastActive !== accounts.active;
   const notes = [];
   if (multiAccount) {
-    notes.push(`本机有 ${counts.accounts} 个账号目录，只有 ${counts.accountsCovered} 个带受管块；`
-      + `注入固定写 ${accounts.active}，切到其他账号后读不到。`);
+    notes.push(`本机有 ${activeAccounts} 个可注入账号目录，只有 ${counts.accountsCovered} 个带受管块；`
+      + `注入写 ${accounts.active}，切到其他账号后读不到。`);
+  }
+  if (counts.accountsExcluded) {
+    notes.push(`${counts.accountsExcluded} 个账号在排除表中，按用户设置不注入、不计缺口。`);
   }
   if (mismatch) {
     notes.push(`注入落点 ${accounts.active} 不是最近活跃账号 ${accounts.lastActive}：`
