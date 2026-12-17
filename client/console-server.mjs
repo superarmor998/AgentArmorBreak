@@ -17,12 +17,13 @@ import { TERMS_TEXT, TERMS_VERSION } from './terms.mjs';
 import {
   buildPlan, getInjectionStatus, injectLayer, passportState, restoreLayer, targetList,
 } from './business/injector.mjs';
-import { diagnoseAnchors, repairAnchors } from './business/anchors.mjs';
+import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
+import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
-import { clearProbe, createProbe, probeState, verifyProbe } from './business/probe.mjs';
+import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -377,6 +378,43 @@ export function createConsoleServer(opts = {}) {
       }
       return sendJson(res, result);
     }
+    if (pathname === '/api/anchors/pins' && method === 'GET') {
+      return sendJson(res, await guard(() => anchorPinState(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/anchors/reanchor' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      const placement = body.placement || 'head';
+      if (!['head', 'tail', 'reset'].includes(placement)) {
+        return sendJson(res, { error: `未知落点：${placement}（head / tail / reset）` }, 400);
+      }
+      const result = await guard(() => reanchor({
+        target, rel: body.rel || null, placement, apply: Boolean(body.apply),
+      }));
+      audit('anchor-reanchor', { target, placement, apply: result.apply, moved: result.plans.filter(item => item.moved).length });
+      if (result.apply) {
+        event('anchor', `锚点落点改为 ${result.placement}：${result.plans.filter(item => item.moved).length} 个块已搬移`, 'info');
+      }
+      return sendJson(res, result);
+    }
+    if (pathname === '/api/layers' && method === 'GET') {
+      return sendJson(res, await guard(() => layerToggleState(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/layers' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (body.action === 'reset') {
+        const result = await guard(() => resetLayers(target));
+        audit('layers-reset', { target });
+        event('layers', '分层开关已复位（全部层重新启用）', 'ok');
+        return sendJson(res, result);
+      }
+      if (!body.layer) return sendJson(res, { error: '缺少 layer' }, 400);
+      const result = await guard(() => setLayerEnabled(target, body.layer, body.enabled !== false));
+      audit('layers-toggle', { target, layer: body.layer, enabled: body.enabled !== false });
+      event('layers', `层 ${body.layer} 已${body.enabled === false ? '停用' : '启用'}`, 'info');
+      return sendJson(res, result);
+    }
     if (pathname === '/api/housekeeping/backups' && method === 'GET') {
       return sendJson(res, await guard(() => backupUsage()));
     }
@@ -395,7 +433,11 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, await guard(() => (targetId ? coverageMatrix(targetId) : coverageMatrixAll())));
     }
     if (pathname === '/api/probe' && method === 'GET') {
-      return sendJson(res, await guard(() => probeState(url.searchParams.get('target') || 'wb')));
+      const targetId = url.searchParams.get('target') || 'wb';
+      if (url.searchParams.get('history')) {
+        return sendJson(res, await guard(() => probeHistory(targetId)));
+      }
+      return sendJson(res, await guard(() => probeState(targetId)));
     }
     if (pathname === '/api/probe' && method === 'POST') {
       const body = await readJson(req);

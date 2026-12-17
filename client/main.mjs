@@ -18,7 +18,10 @@ import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
-import { clearProbe, createProbe, probeState, verifyProbe } from './business/probe.mjs';
+import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
+import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
+import { anchorPinState, reanchor } from './business/anchors.mjs';
+import { checkIdempotency } from './business/idempotent.mjs';
 import { dedupeBackups } from './business/backups.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
@@ -581,6 +584,65 @@ if (isEntry) {
       console.error(`生效性矩阵失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (argv[0] === '--layers') {
+    
+    const sub = argv[1] || 'show';
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    try {
+      if (sub === 'show') {
+        console.log(JSON.stringify(layerToggleState(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'reset') {
+        console.log(JSON.stringify(resetLayers(targetId), null, 2));
+        process.exit(0);
+      }
+      const name = argv[2];
+      if (!name) throw new Error('用法：--layers <show|on|off|reset> [层名] [--target wb]');
+      const result = setLayerEnabled(targetId, name, sub === 'on');
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`分层开关失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--reanchor') {
+    
+    const sub = argv[1] || 'show';
+    const ti = argv.indexOf('--target');
+    const fi = argv.indexOf('--file');
+    try {
+      if (sub === 'show') {
+        console.log(JSON.stringify(anchorPinState(ti >= 0 ? argv[ti + 1] : 'wb'), null, 2));
+        process.exit(0);
+      }
+      if (!['head', 'tail', 'reset'].includes(sub)) {
+        throw new Error(`未知子命令：${sub}（show / head / tail / reset）`);
+      }
+      const result = reanchor({
+        target: ti >= 0 ? argv[ti + 1] : 'wb',
+        rel: fi >= 0 ? argv[fi + 1] : null,
+        placement: sub,
+        apply: argv.includes('--yes'),
+      });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`锚点重钉失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--idempotent')) {
+    
+    const ti = argv.indexOf('--target');
+    try {
+      const result = checkIdempotency(ti >= 0 ? argv[ti + 1] : 'wb');
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.ok ? 0 : 1);
+    } catch (err) {
+      console.error(`幂等自检失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--probe') {
     
     const sub = argv[1] || 'show';
@@ -594,6 +656,10 @@ if (isEntry) {
       }
       if (sub === 'show') {
         console.log(JSON.stringify(probeState(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'history') {
+        console.log(JSON.stringify(probeHistory(targetId), null, 2));
         process.exit(0);
       }
       if (sub === 'clear') {

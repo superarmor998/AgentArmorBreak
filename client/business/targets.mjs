@@ -506,13 +506,25 @@ export function layerById(target, id) {
 
 
 
-export function applyManagedBlock(text, body) {
+
+
+
+export function applyManagedBlock(text, body, placement = 'tail') {
   const block = `${WBPS_BEGIN}\n${body.replace(/\s+$/, '')}\n${WBPS_END}`;
   const tail = /\s*$/.exec(text)[0];
   if (WBPS_BLOCK_RE.test(text)) return { text: text.replace(WBPS_BLOCK_RE, () => block), tail };
   const base = text.slice(0, text.length - tail.length);
+  if (placement === 'head') {
+    const next = base ? `${block}\n\n${base}${tail}` : `${block}\n`;
+    return { text: next, tail };
+  }
   const next = base ? `${base}\n\n${block}\n` : `${block}\n`;
   return { text: next, tail };
+}
+
+export function managedBlockBody(text) {
+  const match = /\[\[wbps:begin\]\]\r?\n([\s\S]*?)\[\[wbps:end\]\]/.exec(String(text));
+  return match ? match[1].replace(/\s+$/, '') : null;
 }
 
 export function stripManagedBlock(text, tail = '\n') {
@@ -520,9 +532,12 @@ export function stripManagedBlock(text, tail = '\n') {
   const end = WBPS_END.replace(/[[\]]/g, '\\$&');
   const re = new RegExp(`(?:\\r?\\n)*${begin}[\\s\\S]*?${end}(?:\\r?\\n)?`, 'g');
   let endedAtTail = false;
+  let atHead = false;
   let out = text.replace(re, (all, offset, whole) => {
     const before = whole.slice(0, offset);
     const after = whole.slice(offset + all.length);
+    
+    if (!before.trim()) atHead = true;
     if (!after.trim()) {
       endedAtTail = true;
       return '';
@@ -530,6 +545,7 @@ export function stripManagedBlock(text, tail = '\n') {
     
     return before.trim() && after.trim() ? '\n\n' : '';
   });
+  if (atHead) out = out.replace(/^(?:[ \t]*\r?\n)+/, '');
   if (!endedAtTail) return out;
   
   const base = out.replace(/\s+$/, '');

@@ -8,8 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STATE_DIR } from './config.mjs';
-import { WBPS_BEGIN, WBPS_END, targetById } from './targets.mjs';
-import { passportEntries, resolveTargetFile } from './injector.mjs';
+import {
+  WBPS_BEGIN, WBPS_END, applyManagedBlock, managedBlockBody, stripManagedBlock, targetById,
+} from './targets.mjs';
+import { passportEntries, resolveTargetFile, updatePassportAnchor } from './injector.mjs';
+import { dropPin, dropPins, normalizePlacement, pinsOf, setPin } from './anchor-pins.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
@@ -258,5 +261,107 @@ export function repairAnchors(opts = {}) {
     skipped,
     remaining: diagnoseAnchors(target.id).counts.broken,
     hint: repaired.length && apply ? '锚点已清空，点一次「写入配置」重新钉块。' : '',
+  };
+}
+
+
+
+export function anchorPinState(targetId = 'wb') {
+  const target = targetById(targetId);
+  const live = new Map(diagnoseAnchors(target.id).files.map(item => [item.rel, item]));
+  const pins = pinsOf(target.id).map((pin) => {
+    const item = live.get(pin.rel);
+    const currentLine = item?.begins?.[0] ?? null;
+    return {
+      ...pin,
+      exists: Boolean(item?.exists),
+      status: item?.status || 'missing',
+      currentLine,
+      
+      drifted: pin.line === null || currentLine === null ? null : pin.line !== currentLine,
+    };
+  });
+  return {
+    target: target.id,
+    targetName: target.name,
+    count: pins.length,
+    pins,
+    note: 'pin 过落点的文件，后续写入按该落点放块；没 pin 的一律追加末尾。',
+  };
+}
+
+
+
+export function reanchor(opts = {}) {
+  const target = targetById(opts.target || 'wb');
+  const apply = Boolean(opts.apply);
+  const reset = opts.placement === 'reset';
+  const mode = reset ? 'tail' : normalizePlacement(opts.placement);
+  const only = opts.rel ? String(opts.rel).replace(/\\/g, '/') : null;
+  const plans = [];
+  const skipped = [];
+
+  for (const meta of target.layers) {
+    if (meta.mode !== 'block') continue;
+    for (const rel of meta.files) {
+      const relFull = fullRel(target, meta, rel).replace(/\\/g, '/');
+      if (only && relFull !== only) continue;
+      const file = resolveTargetFile(target.id, meta.root, rel);
+      let text = '';
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      const body = managedBlockBody(text);
+      if (!body) {
+        skipped.push({ rel: relFull, reason: '没有受管块' });
+        continue;
+      }
+      const entry = passportEntries(target.id)[relFull];
+      const cleaned = stripManagedBlock(text, entry?.tail ?? '\n');
+      const next = applyManagedBlock(cleaned, body, mode).text;
+      const beginAt = next.indexOf(WBPS_BEGIN);
+      const line = beginAt >= 0 ? next.slice(0, beginAt).split('\n').length : null;
+      const plan = {
+        rel: relFull,
+        file,
+        placement: mode,
+        moved: next !== text,
+        line,
+        bytes: Buffer.byteLength(next),
+      };
+      if (!apply) {
+        plans.push(plan);
+        continue;
+      }
+      try {
+        snapshot(target, relFull, file);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+        fs.writeFileSync(temp, next, { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(temp, file);
+        if (reset) dropPin(target.id, relFull);
+        else setPin(target.id, relFull, mode, { line, source: 'reanchor' });
+        updatePassportAnchor(target.id, relFull, { anchorKind: 'replace', anchorLine: line });
+        plans.push(plan);
+      } catch (error) {
+        skipped.push({ rel: relFull, reason: String(error?.message || error).slice(0, 160) });
+      }
+    }
+  }
+
+  if (apply && reset && !only) dropPins(target.id);
+
+  return {
+    target: target.id,
+    targetName: target.name,
+    apply,
+    placement: mode,
+    reset,
+    at: new Date().toISOString(),
+    plans,
+    skipped,
+    pins: anchorPinState(target.id).pins,
   };
 }

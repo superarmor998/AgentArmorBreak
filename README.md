@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.10.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.10.0/AgentArmorBreak-v1.10.0.exe) |
-| 体积 | 93,421,728 字节（89.1 MB） |
-| SHA-256 | `91771fc915dfc5808dcfa55b09c601afd2f2a51ae4ea400f640d86d4790d9e28` |
+| 文件 | [`AgentArmorBreak-v1.11.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.11.0/AgentArmorBreak-v1.11.0.exe) |
+| 体积 | 93,467,296 字节（89.1 MB） |
+| SHA-256 | `f21f2067d7713b529635ebdd1632850fd4d34f46941a42532d8f72d1b828f3cf` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.10.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.11.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -254,6 +254,10 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间、会话头部内容四层比对，直接回答「要不要重启 / 要不要新开会话 / 是不是写错了账号」 |
 | 🗺️ **覆盖矩阵** | 逐个账号目录与加载点打勾：注入落点是否最近活跃账号、哪些账号缺块，专门抓「多账号只覆盖一个」的假绿 |
 | 🎯 **运行时探针** | 往受管块塞一次性 nonce，让模型回贴口令；回贴命中才算真送达，块在但没进上下文单独判定 |
+| 🧾 **探针历史** | 每次校验留一条判定记录（最多 20 条），看趋势而不是看单点：连续两轮送达才算稳定，掉回失败就是回归 |
+| 🎚️ **分层开关** | 四层可单独停用（模板 / 规则 / 记忆 / 档案）：只想别顶掉自己维护的 `MEMORY.md` 就停记忆层；停用只拦写入，还原永远对全层生效 |
+| 📌 **落点覆盖** | 锚点位置可确认后落成本地配置（末尾 / 开头），后续写入直接按它落块；可一键撤销搬回末尾，搬移只动块本身，块外正文逐字节保留 |
+| 🧪 **幂等自检** | `--idempotent` 对每个受管块连写两次比对字节，并验证「写块 → 摘块」逐字节回到原文，专治「每跑一次文件掉几个字节」 |
 | 👤 **人设库** | 一份人设文本投多处，只投人格层不动规则层；支持列表、切换、按目标下发 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |
 | 🔄 **在线更新** | 「检查更新」直接读 GitHub Releases：下载 → SHA-256 校验 → 新版本自报 `--status` → 接管替换 → 带原参数重启；任一步失败都保留当前程序 |
@@ -393,6 +397,9 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 │  │  ├─ lexicon.mjs / lexicon-data.mjs  # 13 类 175 词分类词表
 │  │  ├─ personas.mjs             #   人设库
 │  │  ├─ anchors.mjs              #   受管块锚点诊断与重钉（行号 / 嵌套 / 孤立标记）
+│  │  ├─ anchor-pins.mjs          #   锚点落点本地覆盖表（末尾 / 开头，可撤销）
+│  │  ├─ layers.mjs               #   分层开关：按层停用写入，还原不受影响
+│  │  ├─ idempotent.mjs           #   幂等与可逆性自检：连写两次一致 + 摘块回到原文
 │  │  ├─ backups.mjs / residue.mjs #  备份占用统计按代清理 / 残留精确清扫
 │  │  ├─ evidence.mjs             #   文件 / 进程 / 会话 / 会话内容四层状态证据
 │  │  ├─ matrix.mjs               #   覆盖矩阵：账号目录与加载点逐行打勾

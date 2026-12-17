@@ -17,6 +17,8 @@ import {
 } from './targets.mjs';
 import { recordRewrite } from './manifest.mjs';
 import { layerPriority } from './priority.mjs';
+import { disabledLayers } from './layers.mjs';
+import { placementOf } from './anchor-pins.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -115,10 +117,13 @@ function fileInfo(target, layer, rel) {
 
 export function getInjectionStatus(targetId = 'wb') {
   const target = targetById(targetId);
+  const off = new Set(disabledLayers(targetId));
   const layers = target.layers.map(({ content, ...layer }) => {
     const files = layer.files.map(rel => ({ rel: fullRel(target, layer.root, rel), ...fileInfo(target, layer, rel) }));
     return {
       ...layer,
+      
+      disabled: off.has(layer.id),
       files,
       ok: files.every(item => item.exists && item.canary),
       ready: files.every(item => item.exists),
@@ -141,6 +146,7 @@ export function getInjectionStatus(targetId = 'wb') {
       total: layers.length,
       injected: layers.filter(item => item.ok).length,
       ready: layers.filter(item => item.ready).length,
+      disabled: layers.filter(item => item.disabled).length,
     },
   };
 }
@@ -228,6 +234,18 @@ function writePassport(targetId, passport) {
 
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+
+
+export function updatePassportAnchor(targetId, relFull, patch) {
+  const passport = readPassport(targetId);
+  const entry = passport.entries[relFull];
+  if (!entry) return false;
+  passport.entries[relFull] = { ...entry, ...patch, at: new Date().toISOString() };
+  passport.updatedAt = passport.entries[relFull].at;
+  writePassport(targetId, passport);
+  return true;
 }
 
 
@@ -328,13 +346,20 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   const skipped = [];
   const dirty = [];
   const repaired = [];
+  const skippedLayers = [];
 
   const passport = readPassport(target.id);
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
+  
+  const off = new Set(layer === 'all' ? disabledLayers(target.id) : []);
 
   for (const id of ids) {
     const meta = layerById(target, id);
     if (!meta) throw new Error(`未知注入层：${layer}`);
+    if (off.has(id)) {
+      skippedLayers.push(id);
+      continue;
+    }
     const canary = meta.canary || target.canary;
     const text = custom || meta.content();
     
@@ -362,7 +387,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         }
         
         const body = custom || target.wrap(rel, perFile);
-        const applied = applyManagedBlock(current, body);
+        
+        const applied = applyManagedBlock(current, body, placementOf(target.id, relFull));
         next = applied.text;
         tail = applied.tail;
       } else {
@@ -458,6 +484,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     backups,
     healed,
     skipped,
+    skippedLayers,
     dirty,
     repaired,
     verified: dryRun ? null : verifyInjected(changed, target),

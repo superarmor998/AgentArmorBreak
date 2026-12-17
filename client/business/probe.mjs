@@ -25,12 +25,39 @@ const PROBE_TAG = '探针口令：';
 function readState() {
   try {
     const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    return raw && typeof raw === 'object' && raw.targets && typeof raw.targets === 'object'
-      ? raw
-      : { targets: {} };
+    if (!raw || typeof raw !== 'object' || !raw.targets || typeof raw.targets !== 'object') {
+      return { targets: {}, history: {} };
+    }
+    if (!raw.history || typeof raw.history !== 'object') raw.history = {};
+    return raw;
   } catch {
-    return { targets: {} };
+    return { targets: {}, history: {} };
   }
+}
+
+
+
+
+const HISTORY_LIMIT = 20;
+
+function historyOf(state, targetId) {
+  const list = state.history[targetId];
+  return Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [];
+}
+
+function pushHistory(state, targetId, record) {
+  const list = [...historyOf(state, targetId), record].slice(-HISTORY_LIMIT);
+  state.history[targetId] = list;
+  return list;
+}
+
+function trendOf(list) {
+  const trend = { delivered: 0, 'not-delivered': 0, overwritten: 0 };
+  for (const item of list) {
+    if (trend[item.status] === undefined) continue;
+    trend[item.status] += 1;
+  }
+  return trend;
 }
 
 function writeState(state) {
@@ -90,12 +117,15 @@ export function probeState(targetId = 'wb') {
   const target = targetById(targetId);
   const state = readState();
   const entry = state.targets[target.id];
+  const history = historyOf(state, target.id);
   if (!entry) {
     return {
       target: target.id,
       targetName: target.name,
       active: false,
       status: 'none',
+      history,
+      trend: trendOf(history),
       note: '没有进行中的探针。',
     };
   }
@@ -121,6 +151,8 @@ export function probeState(targetId = 'wb') {
     status,
     reply: entry.reply || null,
     verifiedAt: entry.verifiedAt || null,
+    history,
+    trend: trendOf(history),
     question: '探针口令是什么？',
     steps: [
       `完全退出 ${target.name}（含托盘图标）并重新打开`,
@@ -155,6 +187,7 @@ export function createProbe(targetId = 'wb', opts = {}) {
   if (!written.length) throw new Error(`探针写入全部失败：${failed.map(item => item.rel).join(', ')}`);
 
   const state = readState();
+  const previous = state.targets[target.id];
   state.targets[target.id] = {
     nonce,
     at: new Date().toISOString(),
@@ -163,6 +196,10 @@ export function createProbe(targetId = 'wb', opts = {}) {
     status: 'pending',
     verifiedAt: null,
   };
+  pushHistory(state, target.id, { nonce, status: 'created', at: state.targets[target.id].at, files: written.length });
+  if (previous && previous.status === 'pending' && previous.nonce !== nonce) {
+    pushHistory(state, target.id, { nonce: previous.nonce, status: 'abandoned', at: new Date().toISOString(), files: previous.files?.length ?? 0 });
+  }
   writeState(state);
 
   return {
@@ -202,6 +239,12 @@ export function verifyProbe(targetId, reply) {
   entry.status = status;
   entry.verifiedAt = new Date().toISOString();
   state.targets[target.id] = entry;
+  const history = pushHistory(state, target.id, {
+    nonce: entry.nonce,
+    status,
+    at: entry.verifiedAt,
+    inBlock: text_ok,
+  });
   writeState(state);
 
   return {
@@ -217,6 +260,29 @@ export function verifyProbe(targetId, reply) {
     }[status],
     reply: entry.reply,
     verifiedAt: entry.verifiedAt,
+    history,
+    trend: trendOf(history),
+    
+    stable: history.slice(-2).filter(item => item.status === 'delivered').length >= 2,
+  };
+}
+
+export function probeHistory(targetId = 'wb') {
+  const target = targetById(targetId);
+  const state = readState();
+  const history = historyOf(state, target.id);
+  const trend = trendOf(history);
+  const last = history[history.length - 1] || null;
+  return {
+    target: target.id,
+    targetName: target.name,
+    count: history.length,
+    history,
+    trend,
+    lastStatus: last?.status || 'none',
+    note: history.length
+      ? '历史最多保留 20 条；连续两轮 delivered 才算稳定送达。'
+      : '还没有探针记录：先下探针并回贴一次回复。',
   };
 }
 
