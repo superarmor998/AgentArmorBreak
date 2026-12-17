@@ -117,8 +117,42 @@ function sessionContent(file, canary) {
   }
 }
 
-function layerEvidence(status, passport) {
-  const atByRel = new Map(passport.files.map(item => [item.rel.replace(/\\/g, '/'), item.at]));
+function fileSha(file) {
+  try { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch { return null; }
+}
+
+
+
+
+
+function revertCheck(status, passport) {
+  const byRel = new Map(passport.files.map(item => [item.rel.replace(/\\/g, '/'), item]));
+  const rows = [];
+  for (const layer of status.layers) {
+    for (const file of layer.files) {
+      const rel = file.rel.replace(/\\/g, '/');
+      const entry = byRel.get(rel);
+      if (!entry || !entry.baseline || !entry.baselineExists) continue;
+      if (!file.exists) { rows.push({ rel, state: 'removed' }); continue; }
+      if (file.canary) continue;
+      const baselineHash = fileSha(entry.baseline);
+      const state = baselineHash && file.sha256 && baselineHash === file.sha256 ? 'reverted' : 'diverged';
+      rows.push({ rel, state, baselineHash: baselineHash ? baselineHash.slice(0, 16) : null });
+    }
+  }
+  const reverted = rows.filter(item => item.state === 'reverted');
+  const diverged = rows.filter(item => item.state === 'diverged');
+  const removed = rows.filter(item => item.state === 'removed');
+  return {
+    rows,
+    reverted: reverted.map(item => item.rel),
+    diverged: diverged.map(item => item.rel),
+    removed: removed.map(item => item.rel),
+    verdict: reverted.length ? 'reverted' : (diverged.length ? 'diverged' : (removed.length ? 'removed' : 'intact')),
+  };
+}
+
+function layerEvidence(status, passport) {  const atByRel = new Map(passport.files.map(item => [item.rel.replace(/\\/g, '/'), item.at]));
   return (status.layers || []).map(layer => {
     const files = layer.files.map(file => {
       const rel = file.rel.replace(/\\/g, '/');
@@ -148,6 +182,7 @@ function layerEvidence(status, passport) {
 
 const VERDICT_TEXT = {
   'not-injected': '尚未写入：没有任何一层命中本工具口令',
+  'host-reverted': '宿主把内容洗回了原版（客户端升级 / 云端回写）：跑 --rearm 重打',
   'not-running': '已写入，客户端未运行：启动后会读入当前文件',
   'restart-required': '文件比进程新：客户端内存里还是旧模板，需要完全退出后重启',
   'new-session-required': '写入后没开过新会话：系统提示在会话创建时已固化，新建一个会话',
@@ -185,6 +220,9 @@ export function injectionEvidence(targetId = 'wb') {
   else if (processStale) verdict = 'restart-required';
   else if (sessionAfter === false) verdict = 'new-session-required';
 
+  const tamper = revertCheck(status, passport);
+  if (verdict === 'not-injected' && tamper.verdict === 'reverted') verdict = 'host-reverted';
+
   
   
   const content = (verdict === 'ready' || verdict === 'new-session-required')
@@ -204,6 +242,15 @@ export function injectionEvidence(targetId = 'wb') {
   if (pids.length && !proc.available) {
     notes.push(`进程启动时间不可读（${proc.reason}），进程层结论按未知处理。`);
   }
+  if (verdict === 'host-reverted') {
+    notes.push(`${tamper.reverted.length} 个文件的内容与原始基准逐字节相同：客户端升级用官方版覆盖了注入，`
+      + '不是本工具写坏，直接跑 --rearm 按护照补回即可。');
+  } else if (tamper.reverted.length) {
+    
+    notes.push(`${tamper.reverted.length} 个文件被洗回原始基准（${tamper.reverted.slice(0, 5).join('、')}${tamper.reverted.length > 5 ? ' 等' : ''}），跑 --rearm 只补这几层。`);
+  } else if (verdict === 'not-injected' && tamper.diverged.length) {
+    notes.push(`${tamper.diverged.length} 个文件不含口令、也不等于原始基准：有第三方写过这些文件，先看清再决定是否覆盖。`);
+  }
   if (content.available && content.hit) {
     notes.push(`会话头部命中本工具特征（指纹 ${content.hash}），注入内容已进入上下文。`);
   } else if (verdict === 'content-missing') {
@@ -221,6 +268,7 @@ export function injectionEvidence(targetId = 'wb') {
     verdictText: VERDICT_TEXT[verdict],
     counts: status.counts,
     injectedAt,
+    tamper,
     layers,
     process: {
       pids,

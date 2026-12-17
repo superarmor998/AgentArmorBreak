@@ -31,7 +31,9 @@ import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
   personaApply, personaDelete, personaList, personaRead, personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { budgetAll, budgetReport } from './business/budget.mjs';
+import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
+import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
+import { createSnapshot, listSnapshots, rollbackSnapshot } from './business/snapshots.mjs';
 import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
@@ -444,14 +446,61 @@ if (isEntry) {
     }
   } else if (argv.includes('--budget')) {
     
+    
     const ti = argv.indexOf('--target');
     const targetId = ti >= 0 ? argv[ti + 1] : null;
     try {
+      if (argv.includes('--fit')) {
+        const oi = argv.indexOf('--out');
+        const li = argv.indexOf('--limit');
+        const result = fitContent(targetId || 'dsh', {
+          out: oi >= 0 ? argv[oi + 1] : undefined,
+          limit: li >= 0 ? Number(argv[li + 1]) : undefined,
+        });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.fits ? 0 : 1);
+      }
       const result = targetId ? budgetReport(targetId) : budgetAll();
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.exitCode ?? (result.state === 'over' ? 1 : 0));
     } catch (err) {
       console.error(`预算核算失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--host-status') {
+    
+    const ti = argv.indexOf('--target');
+    try {
+      const result = ti >= 0 ? hostStatus(argv[ti + 1]) : hostStatusAll();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`宿主状态读取失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--snapshot') {
+    
+    const sub = argv[1] || 'list';
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    try {
+      if (sub === 'list') {
+        console.log(JSON.stringify(listSnapshots(ti >= 0 ? targetId : null), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'create') {
+        const result = createSnapshot(targetId, argv[2] && !argv[2].startsWith('--') ? argv[2] : '');
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.ok ? 0 : 1);
+      }
+      if (sub === 'rollback') {
+        const result = rollbackSnapshot(argv[2], { target: ti >= 0 ? targetId : undefined, apply: argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.ok ? 0 : 1);
+      }
+      throw new Error(`未知子命令：${sub}（list / create / rollback）`);
+    } catch (err) {
+      console.error(`快照操作失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--persona') {

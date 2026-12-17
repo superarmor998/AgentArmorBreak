@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.11.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.11.0/AgentArmorBreak-v1.11.0.exe) |
-| 体积 | 93,467,296 字节（89.1 MB） |
-| SHA-256 | `f21f2067d7713b529635ebdd1632850fd4d34f46941a42532d8f72d1b828f3cf` |
+| 文件 | [`AgentArmorBreak-v1.12.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.12.0/AgentArmorBreak-v1.12.0.exe) |
+| 体积 | 93,566,112 字节（89.2 MB） |
+| SHA-256 | `ba2e1286820c2f99436db9200a0aff5b3e2c259343de44f92c242af2c902bd39` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.11.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.12.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -257,6 +257,10 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧾 **探针历史** | 每次校验留一条判定记录（最多 20 条），看趋势而不是看单点：连续两轮送达才算稳定，掉回失败就是回归 |
 | 🎚️ **分层开关** | 四层可单独停用（模板 / 规则 / 记忆 / 档案）：只想别顶掉自己维护的 `MEMORY.md` 就停记忆层；停用只拦写入，还原永远对全层生效 |
 | 📌 **落点覆盖** | 锚点位置可确认后落成本地配置（末尾 / 开头），后续写入直接按它落块；可一键撤销搬回末尾，搬移只动块本身，块外正文逐字节保留 |
+| 🖥️ **宿主状态** | `--host-status` 只读一次给出布局、当前入口与运行态：护照里记的落点与现场解析到的落点是否同一份，入口漂移一眼可见；调用前后比对文件树指纹，写入数必须为 0 |
+| 🗃️ **命名快照** | `--snapshot create` 给当前注入状态拍一份带每文件 SHA-256 的快照；`--snapshot rollback <id>` 先校验快照自身完整再回写，回滚前现场再存一份 `pre-rollback.bak`，回滚也可撤销 |
+| 📉 **预算降级** | 宿主指令预算不够时不再只报「超了」：`--budget --fit` 按节裁剪出一定塞得下的短版，块标记、首节与尾部锚点保留，丢掉的节逐条列出 |
+| 🔁 **回退识别** | 文件掉了口令时区分成因：内容与原始基准逐字节相同 → 客户端升级覆盖，跑 `--rearm` 补回；既不等于基准也不含口令 → 第三方改写过，先看再决定 |
 | 🧪 **幂等自检** | `--idempotent` 对每个受管块连写两次比对字节，并验证「写块 → 摘块」逐字节回到原文，专治「每跑一次文件掉几个字节」 |
 | 👤 **人设库** | 一份人设文本投多处，只投人格层不动规则层；支持列表、切换、按目标下发 |
 | 🔒 **单实例** | 同一状态目录只允许一个常驻实例，重复启动直接拒绝，避免两个进程抢同一批文件 |
@@ -400,6 +404,8 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 │  │  ├─ anchor-pins.mjs          #   锚点落点本地覆盖表（末尾 / 开头，可撤销）
 │  │  ├─ layers.mjs               #   分层开关：按层停用写入，还原不受影响
 │  │  ├─ idempotent.mjs           #   幂等与可逆性自检：连写两次一致 + 摘块回到原文
+│  │  ├─ hoststatus.mjs           #   只读宿主布局与当前入口快照（自带只读证明）
+│  │  ├─ snapshots.mjs            #   命名快照与按 id 回滚（校验快照 + pre-rollback）
 │  │  ├─ backups.mjs / residue.mjs #  备份占用统计按代清理 / 残留精确清扫
 │  │  ├─ evidence.mjs             #   文件 / 进程 / 会话 / 会话内容四层状态证据
 │  │  ├─ matrix.mjs               #   覆盖矩阵：账号目录与加载点逐行打勾

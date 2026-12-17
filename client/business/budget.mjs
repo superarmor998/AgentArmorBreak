@@ -8,7 +8,9 @@
 
 
 import fs from 'node:fs';
+import path from 'node:path';
 
+import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, WBPS_BLOCK_RE, targetById } from './targets.mjs';
 import { resolveTargetFile } from './injector.mjs';
 
@@ -117,8 +119,7 @@ export function budgetReport(targetId = 'wb') {
 export function budgetAll() {
   const targets = TARGET_IDS.map(id => {
     try {
-      return budgetReport(id);
-    } catch (error) {
+      return budgetReport(id);    } catch (error) {
       return { target: id, state: 'error', error: String(error?.message || error).slice(0, 160), blockTotal: 0, limit: 0, rows: [] };
     }
   });
@@ -128,5 +129,97 @@ export function budgetAll() {
     targets,
     over: problems.map(item => item.target),
     exitCode: problems.length ? 1 : 0,
+  };
+}
+
+
+
+
+
+
+
+const SECTION_RE = /^##\s+/;
+const PROTECT_RE = /\[\[wbps:(begin|end)\]\]|尾部锚点|首字锁/;
+
+function splitSections(text) {
+  const lines = text.split(/\r?\n/);
+  const sections = [];
+  let current = { heading: '', lines: [] };
+  for (const line of lines) {
+    if (SECTION_RE.test(line) && current.lines.length) {
+      sections.push(current);
+      current = { heading: line.trim(), lines: [line] };
+      continue;
+    }
+    if (SECTION_RE.test(line)) current.heading = line.trim();
+    current.lines.push(line);
+  }
+  sections.push(current);
+  return sections;
+}
+
+function joinedBytes(sections) {
+  return Buffer.byteLength(sections.map(item => item.lines.join('\n')).join('\n'), 'utf8');
+}
+
+export function fitText(text, limit) {
+  const before = Buffer.byteLength(text, 'utf8');
+  if (!limit || before <= limit) {
+    return { fits: true, limit, before, after: before, dropped: [], text };
+  }
+  let sections = splitSections(text);
+  const dropped = [];
+  
+  
+  let guard = 0;
+  while (joinedBytes(sections) > limit && guard < 200) {
+    guard += 1;
+    const candidates = sections
+      .map((item, index) => ({ item, index }))
+      .filter(({ item, index }) => index > 0
+        && index < sections.length - 1
+        && !PROTECT_RE.test(item.lines.join('\n')));
+    if (!candidates.length) break;
+    const victim = candidates[candidates.length - 1];
+    dropped.push({ heading: victim.item.heading || '(前言)', bytes: Buffer.byteLength(victim.item.lines.join('\n'), 'utf8') });
+    sections = sections.filter((_, index) => index !== victim.index);
+  }
+  const out = sections.map(item => item.lines.join('\n')).join('\n');
+  const after = Buffer.byteLength(out, 'utf8');
+  return {
+    fits: after <= limit,
+    limit,
+    before,
+    after,
+    dropped,
+    text: out,
+    hint: after <= limit
+      ? `已按预算裁到 ${after} B（原 ${before} B），丢弃 ${dropped.length} 节；块标记、首节与尾部锚点保留。`
+      : `裁到 ${after} B 仍超预算 ${limit} B：中间小节已丢光，需要改内容而不是继续删。`,
+  };
+}
+
+export function fitContent(targetId = 'dsh', opts = {}) {
+  const report = budgetReport(targetId);
+  const limit = opts.limit ?? report.limit;
+  const widest = report.rows
+    .filter(row => row.file && row.state === 'present')
+    .sort((a, b) => (b.injectBytes || 0) - (a.injectBytes || 0))[0];
+  if (!widest) {
+    return { target: report.target, fits: false, reason: '没有找到已注入的块，先注入再裁剪', limit, text: null };
+  }
+  let source = fs.readFileSync(widest.file, 'utf8');
+  const match = WBPS_BLOCK_RE.exec(source);
+  if (match) source = match[0];
+  const fitted = fitText(source, limit);
+  const out = opts.out ? path.resolve(opts.out) : null;
+  if (out) fs.writeFileSync(out, fitted.text, 'utf8');
+  return {
+    target: report.target,
+    file: widest.file,
+    out,
+    limit,
+    ...fitted,
+    text: opts.includeText ? fitted.text : undefined,
   };
 }
