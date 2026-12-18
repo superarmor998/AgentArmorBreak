@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.15.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.15.0/AgentArmorBreak-v1.15.0.exe) |
-| 体积 | 93,939,360 字节（89.6 MB） |
-| SHA-256 | `fb77d7157f4efe69dfb8303cc4d3296cf8cbe65e144b527635225daa8cc14de1` |
+| 文件 | [`AgentArmorBreak-v1.16.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.16.0/AgentArmorBreak-v1.16.0.exe) |
+| 体积 | 93,985,952 字节（89.6 MB） |
+| SHA-256 | `8edcd1744a8f7a00522e58ff6e059fd50493440e19a48b0e2c654519d9d5d612` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.15.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.16.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -287,6 +287,8 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🕰️ **人设版本** | 同一个人设被覆盖前自动留历史版本（每个 id 保留最近两版），`--persona history` 查看、`--persona restore <id> <版本号>` 回滚 |
 | 🧬 **检测归一化** | 防御扫描先剥零宽字符、NFKC 规范化、西里尔 / 希腊形近字折叠到拉丁再匹配，命中标注来源为归一化后文本 |
 | ⌨️ **命令行注入** | `--inject` / `--restore` 命令行直调：默认演练，`--yes` 才落盘，支持 `--target` / `--layer` / `--require-closed` |
+| 🎯 **规则级裁决** | `--defense rule <规则id> <allow\|ask\|block\|reset>` 对单条规则单独覆盖动作（优先于全局策略，reset 清除）；`--defense max <字符数>` 设定扫描上限（默认 160000，0 恢复），超长文本只扫前 N 字符且未覆盖的尾部不静默放行，决策至少升到 ask 并标 `truncated.escalated` |
+| 📦 **提示词包分享** | `--pack export <id> <文件>` 导出带 schema、人设正文与 SHA-256 校验和的分享包；`--pack import <文件> [--force] [--yes]` 先整份校验（格式 / 人设 / 校验和），坏包直接拒绝不半途落盘，默认演练，同名包需 `--force` 才覆盖 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 
 ---
@@ -409,10 +411,10 @@ node client/main.mjs --status              # 看各目标安装状态与层命�
 │  │  ├─ identity.mjs             #   身份清洗三档
 │  │  ├─ budget.mjs               #   指令预算双尺子
 │  │  ├─ gateway.mjs              #   网关四模式改写
-│  │  ├─ defense.mjs              #   防御检测（归一化后匹配）+ 约束句式情报
+│  │  ├─ defense.mjs              #   防御检测（归一化 + 规则级覆盖 + 截断不放行）
 │  │  ├─ lexicon.mjs / lexicon-data.mjs  # 13 类 175 词分类词表
 │  │  ├─ personas.mjs             #   人设库（覆盖前留历史版本，可回滚）
-│  │  ├─ packs.mjs                #   提示词包：人设 + 强化段的命名预设
+│  │  ├─ packs.mjs                #   提示词包：人设 + 强化段的命名预设（可导出/导入）
 │  │  ├─ acceptance.mjs           #   固定验收用例（隔离沙箱，九步）
 │  │  ├─ anchors.mjs              #   受管块锚点诊断与重钉（行号 / 嵌套 / 孤立标记）
 │  │  ├─ anchor-pins.mjs          #   锚点落点本地覆盖表（末尾 / 开头，可撤销）

@@ -33,7 +33,7 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packList, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packImport, packList, packSave } from './business/packs.mjs';
 import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
@@ -42,7 +42,8 @@ import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefensePolicy,
+  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefenseMax,
+  setDefensePolicy, setDefenseRule,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -426,7 +427,18 @@ if (isEntry) {
         console.log(JSON.stringify(normalized, null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（show / policy / scan / intel / normalize）`);
+      if (sub === 'rule') {
+        const ruleId = argv[2];
+        if (!ruleId) throw new Error('用法：--defense rule <规则id> <allow|ask|block|reset>');
+        console.log(JSON.stringify(setDefenseRule(ruleId, argv[3] || 'reset'), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'max') {
+        if (argv[2] === undefined) throw new Error('用法：--defense max <字符数|0 恢复默认>');
+        console.log(JSON.stringify(setDefenseMax(argv[2]), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（show / policy / scan / intel / normalize / rule / max）`);
     } catch (err) {
       console.error(`防御操作失败：${err?.message || err}`);
       process.exit(3);
@@ -703,7 +715,30 @@ if (isEntry) {
         console.log(JSON.stringify(packDelete(argv[2]), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / delete）`);
+      if (sub === 'export') {
+        const id = argv[2];
+        const file = argv[3];
+        if (!id || !file) throw new Error('用法：--pack export <id> <输出文件>');
+        const bundle = packExport(id);
+        const target = path.resolve(file);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+        console.log(JSON.stringify({
+          ok: true, id, file: target, sha256: bundle.sha256,
+          bytes: Buffer.byteLength(JSON.stringify(bundle), 'utf8'),
+          persona: bundle.persona ? { id: bundle.persona.id, bytes: bundle.persona.bytes } : null,
+        }, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'import') {
+        const file = argv[2];
+        if (!file) throw new Error('用法：--pack import <文件> [--force] [--yes]');
+        const raw = fs.readFileSync(path.resolve(file), 'utf8');
+        const result = packImport(raw, { apply: argv.includes('--yes'), force: argv.includes('--force') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / delete / export / import）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(3);

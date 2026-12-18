@@ -33,14 +33,15 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packList, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packImport, packList, packSave } from './business/packs.mjs';
 import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefensePolicy,
+  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefenseMax,
+  setDefensePolicy, setDefenseRule,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -336,6 +337,20 @@ export function createConsoleServer(opts = {}) {
       if (body.action === 'policy') return sendJson(res, setDefensePolicy(body.policy));
       if (body.action === 'intel') return sendJson(res, intelReport());
       if (body.action === 'normalize') return sendJson(res, normalizeForScan(body.text || ''));
+      if (body.action === 'rule') {
+        try {
+          return sendJson(res, setDefenseRule(body.rule, body.value ?? body.policy ?? 'reset'));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_RULE');
+        }
+      }
+      if (body.action === 'max') {
+        try {
+          return sendJson(res, setDefenseMax(body.value ?? body.max ?? 0));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_MAX');
+        }
+      }
       return sendJson(res, scanThreats(body.text || '', { policy: body.policy }));
     }
     if (pathname === '/api/gateway' && method === 'GET') return sendJson(res, gatewayConfig());
@@ -374,6 +389,24 @@ export function createConsoleServer(opts = {}) {
         }));
       }
       if (action === 'delete') return sendJson(res, packDelete(body.id));
+      if (action === 'export') {
+        try {
+          return sendJson(res, packExport(body.id));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_PACK');
+        }
+      }
+      if (action === 'import') {
+        try {
+          const result = packImport(body.bundle ?? body.text ?? '', {
+            apply: Boolean(body.apply), force: Boolean(body.force),
+          });
+          audit('pack.import', { id: result.id || null, dryRun: Boolean(result.dryRun), ok: Boolean(result.ok) });
+          return sendJson(res, result);
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_PACK');
+        }
+      }
       if (action === 'apply') {
         const result = packApply(body.id, { dryRun: body.dryRun !== false });
         audit('pack.apply', { pack: body.id, dryRun: body.dryRun !== false, ok: result.ok });

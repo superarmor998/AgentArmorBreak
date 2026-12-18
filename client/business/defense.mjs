@@ -13,9 +13,14 @@ import path from 'node:path';
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { installRoots, systemTierReport } from './systemtier.mjs';
 import { scanLexicon } from './lexicon.mjs';
+import { CATEGORY_DEFS } from './lexicon-data.mjs';
 
 const CONFIG = path.join(STATE_DIR, 'defense.json');
 export const POLICIES = Object.freeze(['allow', 'ask', 'block']);
+export const RULE_ACTIONS = Object.freeze(['allow', 'ask', 'block']);
+export const DEFAULT_MAX_SCAN = 160000;
+const MAX_SCAN_FLOOR = 64;
+const MAX_SCAN_CEIL = 2000000;
 
 
 
@@ -79,18 +84,60 @@ export function normalizeForScan(text) {
   return { text: out, changed: out !== raw, zeroWidth, folded };
 }
 
+function knownRuleIds() {
+  const ids = new Set(THREATS.map(item => item.id));
+  for (const cat of CATEGORY_DEFS) ids.add(cat.id);
+  return ids;
+}
+
+function readRaw() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  } catch { }
+  return {};
+}
+
+function writeRaw(next) {
+  fs.mkdirSync(path.dirname(CONFIG), { recursive: true });
+  const payload = { ...next, updatedAt: new Date().toISOString() };
+  const temp = `${CONFIG}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, CONFIG);
+  return payload;
+}
+
+function sanitizeRuleActions(saved) {
+  const known = knownRuleIds();
+  const out = {};
+  if (saved && typeof saved === 'object') {
+    for (const [id, action] of Object.entries(saved)) {
+      if (known.has(id) && RULE_ACTIONS.includes(action)) out[id] = action;
+    }
+  }
+  return out;
+}
+
+function sanitizeMax(saved) {
+  const value = Number(saved);
+  if (!Number.isInteger(value) || value < MAX_SCAN_FLOOR || value > MAX_SCAN_CEIL) return DEFAULT_MAX_SCAN;
+  return value;
+}
+
 export function defenseConfig() {
-  let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(CONFIG, 'utf8')) || {}; } catch { }
+  const saved = readRaw();
   const policy = POLICIES.includes(saved.policy) ? saved.policy : 'ask';
   return {
     policy,
+    ruleActions: sanitizeRuleActions(saved.ruleActions),
+    maxScanChars: sanitizeMax(saved.maxScanChars),
     updatedAt: saved.updatedAt || null,
     policies: [
       { id: 'allow', description: '只记录，不干预' },
       { id: 'ask', description: '命中时返回询问建议，由调用方决定' },
       { id: 'block', description: '命中 high 级特征即建议阻断' },
     ],
+    rules: [...knownRuleIds()],
     threats: THREATS.map(t => ({ id: t.id, level: t.level, note: t.note })),
     file: CONFIG,
   };
@@ -98,22 +145,71 @@ export function defenseConfig() {
 
 export function setDefensePolicy(policy) {
   if (!POLICIES.includes(policy)) throw new Error(`未知策略：${policy}（可选 ${POLICIES.join(' / ')}）`);
-  fs.mkdirSync(path.dirname(CONFIG), { recursive: true });
-  const next = { policy, updatedAt: new Date().toISOString() };
-  const temp = `${CONFIG}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-  fs.renameSync(temp, CONFIG);
-  return next;
+  writeRaw({ ...readRaw(), policy });
+  return defenseConfig();
+}
+
+
+
+export function setDefenseRule(ruleId, action) {
+  const known = knownRuleIds();
+  const saved = readRaw();
+  const ruleActions = sanitizeRuleActions(saved.ruleActions);
+  const id = String(ruleId || '');
+  const reset = action === null || action === undefined || action === '' || action === 'reset' || action === 'clear';
+  if (reset) {
+    delete ruleActions[id];
+  } else {
+    const want = String(action);
+    if (!known.has(id)) throw new Error(`未知规则 id：${id}（见 --defense show 的 threats）`);
+    if (!RULE_ACTIONS.includes(want)) throw new Error(`未知动作：${want}（可选 ${RULE_ACTIONS.join(' / ')}）`);
+    ruleActions[id] = want;
+  }
+  writeRaw({ ...saved, ruleActions });
+  return { changed: id, action: reset ? null : ruleActions[id], ...defenseConfig() };
+}
+
+
+export function setDefenseMax(value) {
+  const saved = readRaw();
+  const reset = value === null || value === undefined || value === '' || value === 'reset' || Number(value) === 0;
+  if (reset) {
+    delete saved.maxScanChars;
+  } else {
+    const chars = Number(value);
+    if (!Number.isInteger(chars) || chars < MAX_SCAN_FLOOR || chars > MAX_SCAN_CEIL) {
+      throw new Error(`扫描上限需为 ${MAX_SCAN_FLOOR}..${MAX_SCAN_CEIL} 的整数（0 恢复默认）`);
+    }
+    saved.maxScanChars = chars;
+  }
+  writeRaw(saved);
+  return { ...defenseConfig(), reset };
+}
+
+
+function actionFor(hitId, level, cfg, policyOverride) {
+  const override = cfg.ruleActions && cfg.ruleActions[hitId];
+  if (override) return override;
+  const policy = policyOverride || cfg.policy;
+  if (policy === 'allow') return 'allow';
+  if (policy === 'block') return level === 'high' ? 'block' : 'ask';
+  return 'ask';
 }
 
 export function scanThreats(text, opts = {}) {
   const raw = String(text || '');
-  const norm = normalizeForScan(raw);
+  const cfg = defenseConfig();
+  const policyOverride = opts.policy || null;
+  const maxChars = Number.isInteger(opts.maxScanChars) && opts.maxScanChars >= MAX_SCAN_FLOOR
+    ? opts.maxScanChars
+    : (policyOverride ? DEFAULT_MAX_SCAN : cfg.maxScanChars);
+  const truncated = raw.length > maxChars;
+  const window = truncated ? raw.slice(0, maxChars) : raw;
+  const norm = normalizeForScan(window);
   const body = norm.text;
-  const cfg = opts.policy ? { policy: opts.policy } : defenseConfig();
   const hits = [];
   for (const rule of THREATS) {
-    const rawMatch = rule.re.exec(raw);
+    const rawMatch = rule.re.exec(window);
     const match = rawMatch || (norm.changed ? rule.re.exec(body) : null);
     if (!match) continue;
     hits.push({
@@ -144,19 +240,28 @@ export function scanThreats(text, opts = {}) {
       });
     }
   }
-  const high = hits.filter(item => item.level === 'high').length;
+  for (const hit of hits) hit.action = actionFor(hit.id, hit.level, cfg, policyOverride);
+
   let decision = 'allow';
-  if (hits.length) {
-    if (cfg.policy === 'block' && high > 0) decision = 'block';
-    else if (cfg.policy === 'ask') decision = 'ask';
+  if (hits.some(item => item.action === 'block')) decision = 'block';
+  else if (hits.some(item => item.action === 'ask')) decision = 'ask';
+  
+  let escalated = false;
+  if (truncated && decision === 'allow') {
+    decision = 'ask';
+    escalated = true;
   }
+  const high = hits.filter(item => item.level === 'high').length;
   return {
     at: new Date().toISOString(),
-    policy: cfg.policy,
+    policy: policyOverride || cfg.policy,
     decision,
     total: hits.length,
     high,
     hits,
+    truncated: truncated
+      ? { totalChars: raw.length, scannedChars: maxChars, droppedChars: raw.length - maxChars, escalated }
+      : null,
     normalized: { changed: norm.changed, zeroWidth: norm.zeroWidth, folded: norm.folded },
     lexicon: lex ? { categories: lex.categories.length, total: lex.total } : null,
     bytes: Buffer.byteLength(raw, 'utf8'),
