@@ -33,7 +33,7 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packImport, packList, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packSave } from './business/packs.mjs';
 import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
@@ -61,7 +61,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
-import { cleanSecretSpill, scanSecretLeaks } from './business/secretcheck.mjs';
+import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 
 
 function logLine(msg) {
@@ -738,7 +738,12 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / delete / export / import）`);
+      if (sub === 'history') {
+        const limit = Number(argv[2]) || 20;
+        console.log(JSON.stringify(packHistory(limit), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / delete / export / import / history）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(3);
@@ -943,11 +948,30 @@ if (isEntry) {
       console.error(`探针失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (argv[0] === '--secret-deep') {
+    
+    try {
+      const arg = String(argv[1] || '').toLowerCase();
+      if (arg === 'on' || arg === 'true' || arg === '1') {
+        console.log(JSON.stringify(setSecretDeepDefault(true), null, 2));
+      } else if (arg === 'off' || arg === 'false' || arg === '0') {
+        console.log(JSON.stringify(setSecretDeepDefault(false), null, 2));
+      } else if (!arg || arg === 'status' || arg === 'show') {
+        console.log(JSON.stringify(secretDeepDefault(), null, 2));
+      } else {
+        throw new Error('用法：--secret-deep [on|off]（不带参数查看当前设置）');
+      }
+      process.exit(0);
+    } catch (err) {
+      console.error(`深扫开关失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--secret-scan') {
     
     try {
+      const deep = argv.includes('--deep') ? true : argv.includes('--shallow') ? false : undefined;
       const result = scanSecretLeaks({
-        deep: argv.includes('--deep'),
+        deep,
         limit: argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : undefined,
       });
       console.log(JSON.stringify(result, null, 2));

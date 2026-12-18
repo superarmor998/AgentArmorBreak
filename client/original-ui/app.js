@@ -314,11 +314,12 @@
       const report = await api('/secret/scan');
       const scanned = report.scanned || {};
       const totals = report.totals || {};
+      const mode = report.deep ? '深扫（含个人层会话文件）' : '快照层';
       if (!totals.hits) {
-        maintOut(`密钥体检：扫描 ${scanned.files || 0} 个快照文件（${((scanned.bytes || 0) / 1024).toFixed(1)} KB），未发现密钥形态。`);
+        maintOut(`密钥体检（${mode}）：扫描 ${scanned.files || 0} 个快照文件（${((scanned.bytes || 0) / 1024).toFixed(1)} KB），未发现密钥形态。`);
         return;
       }
-      const lines = [`密钥体检：${totals.filesWithHits} 个文件命中 ${totals.hits} 处（脱敏展示）`];
+      const lines = [`密钥体检（${mode}）：${totals.filesWithHits} 个文件命中 ${totals.hits} 处（脱敏展示）`];
       for (const item of report.findings.slice(0, 6)) {
         const kinds = item.kinds.map(kind => `${kind.kind}×${kind.count}(${kind.samples[0] || '***'})`).join('，');
         lines.push(`${item.rel}：${kinds}`);
@@ -350,6 +351,105 @@
       await loadStatus();
     } finally {
       setBusy($('maint-secret-clean'), false);
+    }
+  }
+
+  async function maintSecretDeep() {
+    setBusy($('maint-secret-deep'), true);
+    try {
+      const cur = await api('/secret/settings');
+      const res = await post('/secret/settings', { deepDefault: !cur.deepDefault });
+      maintOut(res.deepDefault
+        ? '密钥深扫默认已开启：下次体检会连同个人层 projects / sessions 会话文件一起扫。'
+        : '密钥深扫默认已关闭：体检只扫快照层；单次需要时用 --deep（或 deep=1）开启。');
+    } finally {
+      setBusy($('maint-secret-deep'), false);
+    }
+  }
+
+  async function maintDefense() {
+    setBusy($('maint-defense'), true);
+    try {
+      const cfg = await api('/defense');
+      const overrides = Object.entries(cfg.ruleActions || {}).map(([key, value]) => `${key}=${value}`);
+      maintOut(`防御配置：全局策略 ${cfg.policy}，扫描上限 ${cfg.maxScanChars} 字符，规则 ${(cfg.rules || []).length} 条`
+        + `${overrides.length ? `；单条覆盖：${overrides.join('，')}` : '；无单条覆盖'}。`);
+    } finally {
+      setBusy($('maint-defense'), false);
+    }
+  }
+
+  async function maintPackList() {
+    setBusy($('maint-pack-list'), true);
+    try {
+      const data = await api('/pack');
+      const lines = [`提示词包：${data.count} 个，当前生效 ${data.active || '无'}`];
+      for (const item of (data.packs || []).slice(0, 8)) {
+        lines.push(`${item.active ? '●' : '○'} ${item.id}：人设 ${item.persona || '—'}，强化段 ${item.boost === null ? '不改' : item.boost ? '开' : '关'}，目标 ${item.target}`);
+      }
+      if ((data.packs || []).length > 8) lines.push(`… 另有 ${data.packs.length - 8} 个`);
+      const last = (data.history || [])[0];
+      if (last) lines.push(`最近切换：${last.action} ${last.id}（${last.at}，${last.before || '无'} → ${last.after || '无'}）`);
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-pack-list'), false);
+    }
+  }
+
+  async function maintPackApply() {
+    setBusy($('maint-pack-apply'), true);
+    try {
+      const list = await api('/pack');
+      if (!list.count) {
+        maintOut('还没有提示词包：先用 --pack save <id> --persona <人设id> [--boost on|off] 创建。');
+        return;
+      }
+      const id = await promptDialog({
+        title: '切换提示词包',
+        message: `可用：${(list.packs || []).map(item => item.id).join('、')}。输入要生效的包 id，先演练再确认。`,
+        placeholder: list.active || (list.packs[0]?.id || ''),
+        confirmText: '演练',
+      });
+      if (id === null) return;
+      if (!id) {
+        maintOut('未输入提示词包 id。');
+        return;
+      }
+      const plan = await post('/pack', { action: 'apply', id });
+      if (!plan.ok) {
+        maintOut(`无法切换：${plan.hint || '操作失败'}${plan.error ? `（${plan.error}）` : ''}`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '应用提示词包？',
+        message: `将切换人设 ${plan.persona?.persona || '不改'}、强化段 ${plan.boost ? (plan.boost.enabled ? '开' : '关') : '不改'}（目标 ${plan.target}）；旧包保留。`,
+        confirmText: '切换',
+      });
+      if (!ok) return;
+      const done = await post('/pack', { action: 'apply', id, dryRun: false });
+      maintOut(done.ok
+        ? `已切换到 ${done.pack}：人设 ${done.persona?.persona || '未改'}，强化段 ${done.boost ? (done.boost.enabled ? '开' : '关') : '未改'}。`
+        : `切换失败：${done.hint || '操作失败'}`);
+      if (done.ok) await loadStatus();
+    } finally {
+      setBusy($('maint-pack-apply'), false);
+    }
+  }
+
+  async function maintAcceptance() {
+    setBusy($('maint-acceptance'), true);
+    try {
+      const ok = await confirmDialog({
+        title: '运行固定验收？',
+        message: '将在隔离临时目录跑 9 步验收（预演/注入/幂等/快照/卸载复原/重开/孤儿清扫/重装/冷启动），不读写本机真实配置，最长约 1 分钟。',
+        confirmText: '开始',
+      });
+      if (!ok) return;
+      const res = await post('/acceptance', {});
+      const failed = (res.cases || []).filter(item => !item.ok).map(item => item.title || item.id);
+      maintOut(`固定验收：${res.passed}/${res.total} 通过${failed.length ? `；失败：${failed.join('、')}` : ''}。`);
+    } finally {
+      setBusy($('maint-acceptance'), false);
     }
   }
 
@@ -1358,6 +1458,11 @@
       ['maint-probe-check', maintProbeCheck],
       ['maint-secret-scan', maintSecretScan],
       ['maint-secret-clean', maintSecretClean],
+      ['maint-secret-deep', maintSecretDeep],
+      ['maint-defense', maintDefense],
+      ['maint-pack-list', maintPackList],
+      ['maint-pack-apply', maintPackApply],
+      ['maint-acceptance', maintAcceptance],
     ];
     for (const [id, fn] of maintBindings) {
       const node = $(id);

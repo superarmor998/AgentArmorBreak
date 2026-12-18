@@ -15,6 +15,41 @@ const MAX_DEEP_BYTES = 512 * 1024;
 const DEEP_FILE_CAP = 300;
 const DEEP_DIRS = ['projects', 'sessions'];
 const DEEP_EXT_RE = /\.(jsonl?|log)$/i;
+const SETTINGS_FILE = path.join(STATE_DIR, 'secretcheck.json');
+
+function readSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    return { deepDefault: raw?.deepDefault === true, at: raw?.at || null };
+  } catch {
+    return { deepDefault: false, at: null };
+  }
+}
+
+
+
+
+export function secretDeepDefault() {
+  const settings = readSettings();
+  return {
+    deepDefault: settings.deepDefault,
+    at: settings.at,
+    file: SETTINGS_FILE,
+    note: settings.deepDefault
+      ? '深扫默认开启：不带参数也会扫个人层的 projects / sessions 会话文件。'
+      : '深扫默认关闭：只扫快照层；需要时加 --deep（或 deep=1）单次开启。',
+  };
+}
+
+export function setSecretDeepDefault(enabled) {
+  const flag = Boolean(enabled);
+  const previous = readSettings().deepDefault;
+  fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
+  const temp = `${SETTINGS_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify({ deepDefault: flag, at: new Date().toISOString() }, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, SETTINGS_FILE);
+  return { ...secretDeepDefault(), changed: flag !== previous };
+}
 
 function normRel(home, file) {
   return path.relative(home, file).split(path.sep).join('/');
@@ -86,7 +121,7 @@ function scanOne(home, file, limit, maxBytes) {
 
 export function scanSecretLeaks(opts = {}) {
   const home = path.resolve(opts.home || WORKBUDDY_HOME);
-  const deep = Boolean(opts.deep);
+  const deep = opts.deep === undefined || opts.deep === null ? readSettings().deepDefault : Boolean(opts.deep);
   const limit = Math.max(10, Math.min(Number(opts.limit) || 200, 2000));
   const files = [...listSpillFiles(home)];
   if (deep) files.push(...listDeepFiles(home));
@@ -129,6 +164,7 @@ export function scanSecretLeaks(opts = {}) {
     home,
     spillDir: spillDir(home),
     deep,
+    deepDefault: readSettings().deepDefault,
     scanned: {
       files: scannedFiles,
       bytes: scannedBytes,

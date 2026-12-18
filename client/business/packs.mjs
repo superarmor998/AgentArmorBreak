@@ -13,6 +13,7 @@ import { setBoost } from './boost.mjs';
 const FILE = path.join(STATE_DIR, 'packs.json');
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
 const NOTE_MAX = 200;
+const HISTORY_MAX = 30;
 export const PACK_SCHEMA = 'saw-pack/1';
 
 function readAll() {
@@ -24,10 +25,17 @@ function readAll() {
         active: typeof raw.active === 'string' ? raw.active : null,
         appliedAt: raw.appliedAt || null,
         updatedAt: raw.updatedAt || null,
+        history: Array.isArray(raw.history) ? raw.history.filter(item => item && typeof item === 'object').slice(0, HISTORY_MAX) : [],
       };
     }
   } catch { }
-  return { packs: {}, active: null, appliedAt: null, updatedAt: null };
+  return { packs: {}, active: null, appliedAt: null, updatedAt: null, history: [] };
+}
+
+function recordHistory(state, entry) {
+  const list = Array.isArray(state.history) ? state.history : [];
+  list.unshift({ at: new Date().toISOString(), ...entry });
+  state.history = list.slice(0, HISTORY_MAX);
 }
 
 function writeAll(state) {
@@ -84,6 +92,23 @@ export function packList() {
     appliedAt: state.appliedAt || null,
     count: packs.length,
     packs,
+    history: (state.history || []).slice(0, 10),
+    historyCount: (state.history || []).length,
+    file: FILE,
+  };
+}
+
+
+
+export function packHistory(limit = 20) {
+  const state = readAll();
+  const max = Math.max(1, Math.min(Number(limit) || 20, HISTORY_MAX));
+  const items = (state.history || []).slice(0, max);
+  return {
+    active: state.active,
+    count: items.length,
+    total: (state.history || []).length,
+    items,
     file: FILE,
   };
 }
@@ -101,8 +126,10 @@ export function packDelete(id) {
   validId(id);
   const state = readAll();
   if (!state.packs[id]) throw new Error(`提示词包不存在：${id}`);
+  const spec = state.packs[id];
   delete state.packs[id];
   if (state.active === id) {
+    recordHistory(state, { action: 'delete', id, ok: true, before: id, after: null, target: spec.target || 'wb' });
     state.active = null;
     state.appliedAt = null;
   }
@@ -177,6 +204,17 @@ export function packApply(id, opts = {}) {
 
   let active = state.active;
   if (!dryRun) {
+    recordHistory(state, {
+      action: 'apply',
+      id,
+      ok: true,
+      before: state.active,
+      after: id,
+      target,
+      persona: spec.persona || null,
+      boost: spec.boost === null || spec.boost === undefined ? null : Boolean(spec.boost),
+      version: VERSION,
+    });
     state.active = id;
     state.appliedAt = new Date().toISOString();
     writeAll(state);
@@ -312,6 +350,17 @@ export function packImport(bundle, opts = {}) {
   if (persona) personaWrite(persona.id, persona.text);
   const nextState = readAll();
   nextState.packs[id] = normalized;
+  recordHistory(nextState, {
+    action: 'import',
+    id,
+    ok: true,
+    before: nextState.active,
+    after: nextState.active,
+    replaced: exists,
+    target: normalized.target,
+    sha256: expected,
+    version: VERSION,
+  });
   const saved = writeAll(nextState);
   return {
     ok: true,

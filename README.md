@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.16.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.16.0/AgentArmorBreak-v1.16.0.exe) |
-| 体积 | 93,985,952 字节（89.6 MB） |
-| SHA-256 | `8edcd1744a8f7a00522e58ff6e059fd50493440e19a48b0e2c654519d9d5d612` |
+| 文件 | [`AgentArmorBreak-v1.17.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.17.0/AgentArmorBreak-v1.17.0.exe) |
+| 体积 | 94,035,616 字节（89.7 MB） |
+| SHA-256 | `d1b2ea8f4d161a7fd9d274815f6d99e4ba7da60d4973f04a211ae1c68c166334` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.16.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.17.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -289,6 +289,8 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | ⌨️ **命令行注入** | `--inject` / `--restore` 命令行直调：默认演练，`--yes` 才落盘，支持 `--target` / `--layer` / `--require-closed` |
 | 🎯 **规则级裁决** | `--defense rule <规则id> <allow\|ask\|block\|reset>` 对单条规则单独覆盖动作（优先于全局策略，reset 清除）；`--defense max <字符数>` 设定扫描上限（默认 160000，0 恢复），超长文本只扫前 N 字符且未覆盖的尾部不静默放行，决策至少升到 ask 并标 `truncated.escalated` |
 | 📦 **提示词包分享** | `--pack export <id> <文件>` 导出带 schema、人设正文与 SHA-256 校验和的分享包；`--pack import <文件> [--force] [--yes]` 先整份校验（格式 / 人设 / 校验和），坏包直接拒绝不半途落盘，默认演练，同名包需 `--force` 才覆盖 |
+| 🗜️ **提示词包历史** | `--pack history [条数]` 查看最近切换记录：真正落盘的 apply / import / delete 才记，带时间、切换前后包 id、目标与人设 / 强化段；控制台「提示词包」列出当前生效包并可先演练再确认切换 |
+| 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 
 ---

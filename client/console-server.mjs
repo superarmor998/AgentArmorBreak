@@ -33,7 +33,7 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packImport, packList, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packSave } from './business/packs.mjs';
 import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
@@ -66,7 +66,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
-import { cleanSecretSpill, scanSecretLeaks } from './business/secretcheck.mjs';
+import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -389,6 +389,7 @@ export function createConsoleServer(opts = {}) {
         }));
       }
       if (action === 'delete') return sendJson(res, packDelete(body.id));
+      if (action === 'history') return sendJson(res, packHistory(Number(body.limit) || 20));
       if (action === 'export') {
         try {
           return sendJson(res, packExport(body.id));
@@ -650,10 +651,21 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, result);
     }
     if (pathname === '/api/secret/scan' && method === 'GET') {
+      const deepParam = url.searchParams.get('deep');
       return sendJson(res, await guard(() => scanSecretLeaks({
-        deep: url.searchParams.get('deep') === '1',
+        deep: deepParam === '1' ? true : deepParam === '0' ? false : undefined,
         limit: Number(url.searchParams.get('limit')) || undefined,
       })));
+    }
+    if (pathname === '/api/secret/settings' && method === 'GET') {
+      return sendJson(res, secretDeepDefault());
+    }
+    if (pathname === '/api/secret/settings' && method === 'POST') {
+      const body = await readJson(req);
+      if (typeof body.deepDefault !== 'boolean') throw new HttpError(400, 'deepDefault 必须是布尔值', 'BAD_SETTING');
+      const result = setSecretDeepDefault(body.deepDefault);
+      audit('secret-deep-default', { deepDefault: result.deepDefault, changed: result.changed });
+      return sendJson(res, result);
     }
     if (pathname === '/api/secret/clean' && method === 'POST') {
       const body = await readJson(req);

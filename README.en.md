@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.16.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.16.0/AgentArmorBreak-v1.16.0.exe) |
-| Size | 93,985,952 bytes (89.6 MB) |
-| SHA-256 | `8edcd1744a8f7a00522e58ff6e059fd50493440e19a48b0e2c654519d9d5d612` |
+| File | [`AgentArmorBreak-v1.17.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.17.0/AgentArmorBreak-v1.17.0.exe) |
+| Size | 94,035,616 bytes (89.7 MB) |
+| SHA-256 | `d1b2ea8f4d161a7fd9d274815f6d99e4ba7da60d4973f04a211ae1c68c166334` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.16.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.17.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -237,6 +237,8 @@ Use it **only against targets you own or are authorized to operate on**.
 | ⌨️ **CLI inject / restore** | `--inject` / `--restore` from the command line: dry-run by default, `--yes` writes; supports `--target` / `--layer` / `--require-closed` |
 | 🎯 **Per-rule verdicts** | `--defense rule <rule-id> <allow\|ask\|block\|reset>` overrides the action for a single rule (wins over the global policy, reset clears it); `--defense max <chars>` sets the scan limit (default 160000, 0 restores it) — longer text scans only the first N chars and the uncovered tail is never silently allowed: the decision is raised to at least ask and `truncated.escalated` is set |
 | 📦 **Prompt pack sharing** | `--pack export <id> <file>` writes a shareable bundle with schema, persona text and an SHA-256 digest; `--pack import <file> [--force] [--yes]` validates the whole bundle first (schema / persona / digest), rejects bad bundles without partial writes, is dry-run by default, and refuses to overwrite an existing pack id unless `--force` |
+| 🗜️ **Pack history** | `--pack history [count]` lists recent switches: only real writes (apply / import / delete) are recorded, with time, before/after pack ids, target and persona / boost; the console's Prompt Packs panel shows the active pack and switches after a dry run and confirmation |
+| 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 
 ---
