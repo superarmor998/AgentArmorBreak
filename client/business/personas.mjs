@@ -5,13 +5,21 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 import { injectLayer } from './injector.mjs';
 
 const DIR = path.join(STATE_DIR, 'personas');
+const HISTORY_DIR = path.join(DIR, '.history');
+const HISTORY_KEEP = 2;
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
+const VERSION_RE = /^[a-zA-Z0-9._-]{6,80}$/;
+
+function digest(text) {
+  return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
+}
 
 
 const PERSONA_LAYER = Object.freeze({
@@ -64,16 +72,71 @@ export function personaRead(id) {
   }
 }
 
+
+
+function archiveCurrent(id, text) {
+  if (!text) return null;
+  const dir = path.join(HISTORY_DIR, id);
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const version = `${stamp}-${digest(text).slice(0, 8)}`;
+  const file = path.join(dir, `${version}.md`);
+  if (!fs.existsSync(file)) fs.writeFileSync(file, text, 'utf8');
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(name => name.endsWith('.md')).sort(); } catch { }
+  for (const old of names.slice(0, Math.max(0, names.length - HISTORY_KEEP))) {
+    try { fs.rmSync(path.join(dir, old), { force: true }); } catch { }
+  }
+  return version;
+}
+
 export function personaWrite(id, text) {
   if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
   const body = String(text || '');
   if (!body.trim()) throw new Error('人设内容不能为空');
   ensure();
   const file = path.join(DIR, `${id}.md`);
+  let previous = null;
+  try { previous = fs.readFileSync(file, 'utf8'); } catch { }
+  if (previous !== null && previous !== body) archiveCurrent(id, previous);
   const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(temp, body, 'utf8');
   fs.renameSync(temp, file);
   return { id, bytes: Buffer.byteLength(body, 'utf8') };
+}
+
+export function personaHistory(id) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
+  ensure();
+  const dir = path.join(HISTORY_DIR, id);
+  let names = [];
+  try { names = fs.readdirSync(dir).filter(name => name.endsWith('.md')).sort().reverse(); } catch { }
+  const versions = names.map((name) => {
+    const version = name.replace(/\.md$/, '');
+    const file = path.join(dir, name);
+    let bytes = 0;
+    let at = null;
+    let sha256 = null;
+    try {
+      const content = fs.readFileSync(file);
+      const stat = fs.statSync(file);
+      bytes = stat.size;
+      at = new Date(stat.mtimeMs).toISOString();
+      sha256 = digest(content);
+    } catch { }
+    return { version, bytes, at, sha256 };
+  });
+  return { id, keep: HISTORY_KEEP, count: versions.length, versions };
+}
+
+export function personaRestore(id, version) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
+  if (!VERSION_RE.test(String(version || ''))) throw new Error('版本号格式不正确（先 --persona history <id> 查看）');
+  const file = path.join(HISTORY_DIR, id, `${version}.md`);
+  if (!fs.existsSync(file)) throw new Error(`历史版本不存在：${id} ${version}`);
+  const text = fs.readFileSync(file, 'utf8');
+  const written = personaWrite(id, text);
+  return { id, restored: version, bytes: written.bytes, sha256: digest(text) };
 }
 
 export function personaDelete(id) {

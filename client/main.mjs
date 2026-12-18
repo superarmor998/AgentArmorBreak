@@ -17,6 +17,7 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { injectLayer, restoreLayer } from './business/injector.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
 import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
@@ -29,8 +30,11 @@ import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
-  personaApply, personaDelete, personaList, personaRead, personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
+  personaTargets, personaWrite,
 } from './business/personas.mjs';
+import { packApply, packDelete, packList, packSave } from './business/packs.mjs';
+import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
 import { createSnapshot, listSnapshots, rollbackSnapshot } from './business/snapshots.mjs';
@@ -38,7 +42,7 @@ import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
+  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefensePolicy,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -415,7 +419,14 @@ if (isEntry) {
         console.log(JSON.stringify(intelReport(), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}`);
+      if (sub === 'normalize') {
+        const fi = argv.indexOf('--in');
+        if (fi < 0) throw new Error('用法：--defense normalize --in <文件>');
+        const normalized = normalizeForScan(fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8'));
+        console.log(JSON.stringify(normalized, null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（show / policy / scan / intel / normalize）`);
     } catch (err) {
       console.error(`防御操作失败：${err?.message || err}`);
       process.exit(3);
@@ -542,7 +553,18 @@ if (isEntry) {
         console.log(JSON.stringify(personaDelete(argv[2]), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}`);
+      if (sub === 'history') {
+        console.log(JSON.stringify(personaHistory(argv[2] || 'default'), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'restore') {
+        const id = argv[2];
+        const version = argv[3];
+        if (!id || !version) throw new Error('用法：--persona restore <id> <版本号>（版本号从 --persona history 取）');
+        console.log(JSON.stringify(personaRestore(id, version), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore）`);
     } catch (err) {
       console.error(`人设操作失败：${err?.message || err}`);
       process.exit(3);
@@ -626,6 +648,74 @@ if (isEntry) {
       process.exit(gate.exitCode ?? 0);
     } catch (err) {
       console.error(`进程门禁检查失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--inject' || argv[0] === '--restore') {
+    
+    const inject = argv[0] === '--inject';
+    const ti = argv.indexOf('--target');
+    const li = argv.indexOf('--layer');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    const layer = li >= 0 ? argv[li + 1] : 'all';
+    const dryRun = !argv.includes('--yes');
+    const requireClosed = argv.includes('--require-closed');
+    try {
+      const result = inject
+        ? injectLayer(layer, undefined, { target: targetId, dryRun, requireClosed })
+        : restoreLayer(layer, { target: targetId, dryRun, requireClosed });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.success === false ? 2 : 0);
+    } catch (err) {
+      console.error(`${inject ? '注入' : '还原'}失败：${err?.message || err}`);
+      process.exit(err?.code === 'PAUSED' ? 1 : 3);
+    }
+  } else if (argv[0] === '--pack') {
+    
+    const sub = argv[1] || 'list';
+    try {
+      if (sub === 'list') {
+        console.log(JSON.stringify(packList(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'save') {
+        const id = argv[2];
+        if (!id) throw new Error('用法：--pack save <id> --persona <人设id> [--boost on|off] [--target wb] [--note 说明]');
+        const pi = argv.indexOf('--persona');
+        const bi = argv.indexOf('--boost');
+        const ti = argv.indexOf('--target');
+        const ni = argv.indexOf('--note');
+        const spec = {};
+        if (pi >= 0) spec.persona = argv[pi + 1];
+        if (bi >= 0) spec.boost = argv[bi + 1];
+        if (ti >= 0) spec.target = argv[ti + 1];
+        if (ni >= 0) spec.note = argv[ni + 1];
+        console.log(JSON.stringify(packSave(id, spec), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'apply') {
+        const id = argv[2];
+        if (!id) throw new Error('用法：--pack apply <id> [--yes]');
+        const result = packApply(id, { dryRun: !argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      if (sub === 'delete') {
+        console.log(JSON.stringify(packDelete(argv[2]), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / delete）`);
+    } catch (err) {
+      console.error(`提示词包操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--acceptance') {
+    
+    try {
+      const result = runAcceptance();
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? (result.ok ? 0 : 1));
+    } catch (err) {
+      console.error(`验收执行失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv.includes('--uninstall')) {

@@ -30,14 +30,17 @@ import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
-  personaApply, personaDelete, personaList, personaRead, personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
+  personaTargets, personaWrite,
 } from './business/personas.mjs';
+import { packApply, packDelete, packList, packSave } from './business/packs.mjs';
+import { runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, scanThreats, setDefensePolicy,
+  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefensePolicy,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -332,6 +335,7 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req);
       if (body.action === 'policy') return sendJson(res, setDefensePolicy(body.policy));
       if (body.action === 'intel') return sendJson(res, intelReport());
+      if (body.action === 'normalize') return sendJson(res, normalizeForScan(body.text || ''));
       return sendJson(res, scanThreats(body.text || '', { policy: body.policy }));
     }
     if (pathname === '/api/gateway' && method === 'GET') return sendJson(res, gatewayConfig());
@@ -350,12 +354,37 @@ export function createConsoleServer(opts = {}) {
       if (action === 'read') return sendJson(res, personaRead(body.id || 'default'));
       if (action === 'write') return sendJson(res, personaWrite(body.id, body.text));
       if (action === 'delete') return sendJson(res, personaDelete(body.id));
+      if (action === 'history') return sendJson(res, personaHistory(body.id || 'default'));
+      if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
           dryRun: Boolean(body.dryRun), targets: body.targets,
         }));
       }
       throw new HttpError(400, '未知人设操作', 'BAD_ACTION');
+    }
+    if (pathname === '/api/pack' && method === 'GET') return sendJson(res, packList());
+    if (pathname === '/api/pack' && method === 'POST') {
+      const body = await readJson(req);
+      const action = String(body.action || 'list');
+      if (action === 'list') return sendJson(res, packList());
+      if (action === 'save') {
+        return sendJson(res, packSave(body.id, {
+          persona: body.persona, boost: body.boost, target: body.target, note: body.note,
+        }));
+      }
+      if (action === 'delete') return sendJson(res, packDelete(body.id));
+      if (action === 'apply') {
+        const result = packApply(body.id, { dryRun: body.dryRun !== false });
+        audit('pack.apply', { pack: body.id, dryRun: body.dryRun !== false, ok: result.ok });
+        return sendJson(res, result);
+      }
+      throw new HttpError(400, '未知提示词包操作', 'BAD_ACTION');
+    }
+    if (pathname === '/api/acceptance' && method === 'POST') {
+      const result = runAcceptance();
+      audit('acceptance', { ok: result.ok, passed: result.passed, total: result.total });
+      return sendJson(res, result);
     }
     if (pathname === '/api/uninstall' && method === 'POST') {
       const body = await readJson(req);

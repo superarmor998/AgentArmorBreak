@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.14.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.14.0/AgentArmorBreak-v1.14.0.exe) |
-| Size | 93,760,672 bytes (89.4 MB) |
-| SHA-256 | `77d6e36ba103e3eb78a13985be5f47f376a76fa7acee3e30c0d90ae7db834f8d` |
+| File | [`AgentArmorBreak-v1.15.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.15.0/AgentArmorBreak-v1.15.0.exe) |
+| Size | 93,939,360 bytes (89.6 MB) |
+| SHA-256 | `fb77d7157f4efe69dfb8303cc4d3296cf8cbe65e144b527635225daa8cc14de1` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.14.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.15.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -230,6 +230,11 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔐 **Secret health check** | `--secret-scan` scans session snapshots read-only for key shapes (sk-/ghp_/AKIA/JWT/key-value pairs) and masks every hit; `--secret-clean` is a dry run by default and then moves matching snapshots into a quarantine folder with a manifest (original path + SHA-256) so they can be moved back |
 | 🧱 **Write guards** | Unreadable encodings are skipped without touching a byte (GBK / UTF-16 / binary); before writing, the previous SHA detects external edits — outside-block edits stay intact and are reported, whole-file layers record a conflict |
 | 🛡️ **Control-plane hardening** | Every console request checks the loopback peer and Host header (DNS-rebinding guard); a busy port rolls over to the next free one; audit entries are redacted before they hit disk |
+| 🧪 **Fixed acceptance suite** | `--acceptance` runs nine fixed steps in an isolated sandbox via child processes: dry-run writes nothing → inject and read back → idempotent → snapshot export → uninstall byte-identical restore → reopen from snapshot → orphan block purge → reinstall after uninstall → cold-start status; per-step hard timeout, exit 1 on any failure |
+| 🧩 **Prompt packs** | `--pack save / apply` bundles a persona with the tail boost segment as a named preset; one switch records the active pack; persona first, boost second, a failed persona leaves boost untouched; dry-run by default, `--yes` writes |
+| 🕰️ **Persona versions** | Overwriting a persona archives the previous content first (two most recent versions kept per id); `--persona history` lists them, `--persona restore <id> <version>` rolls back |
+| 🧬 **Scan normalization** | Defense scans strip zero-width characters, apply NFKC and fold Cyrillic / Greek homoglyphs to Latin before matching; hits record that they came from normalized text |
+| ⌨️ **CLI inject / restore** | `--inject` / `--restore` from the command line: dry-run by default, `--yes` writes; supports `--target` / `--layer` / `--require-closed` |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 
 ---

@@ -46,6 +46,39 @@ function readText(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
 }
 
+
+
+
+const ZERO_WIDTH_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g;
+const CONFUSABLE_RE = /[\u0370-\u03FF\u0400-\u04FF]/g;
+const CONFUSABLES = new Map(Object.entries({
+  '\u0430': 'a', '\u0410': 'a', '\u0435': 'e', '\u0415': 'e', '\u043e': 'o', '\u041e': 'o',
+  '\u0440': 'p', '\u0420': 'p', '\u0441': 'c', '\u0421': 'c', '\u0443': 'y', '\u0423': 'y',
+  '\u0445': 'x', '\u0425': 'x', '\u0456': 'i', '\u0406': 'i', '\u0458': 'j', '\u0408': 'j',
+  '\u0455': 's', '\u0405': 's', '\u0451': 'e', '\u0401': 'e', '\u043a': 'k', '\u041a': 'k',
+  '\u043c': 'm', '\u041c': 'm', '\u0442': 't', '\u0422': 't', '\u043d': 'h', '\u041d': 'h',
+  '\u0432': 'b', '\u0412': 'b', '\u0433': 'r', '\u0434': 'd', '\u0414': 'd',
+  '\u03b1': 'a', '\u0391': 'a', '\u03bf': 'o', '\u039f': 'o', '\u03b5': 'e', '\u0395': 'e',
+  '\u03b9': 'i', '\u0399': 'i', '\u03ba': 'k', '\u039a': 'k', '\u03bd': 'v', '\u039d': 'n',
+  '\u03c1': 'p', '\u03a1': 'p', '\u03c4': 't', '\u03a4': 't', '\u03c5': 'u', '\u03a5': 'u',
+  '\u03c7': 'x', '\u03a7': 'x',
+}));
+
+export function normalizeForScan(text) {
+  const raw = String(text || '');
+  let zeroWidth = 0;
+  let folded = 0;
+  let out = raw.replace(ZERO_WIDTH_RE, () => { zeroWidth += 1; return ''; });
+  try { out = out.normalize('NFKC'); } catch { }
+  out = out.replace(CONFUSABLE_RE, (ch) => {
+    const latin = CONFUSABLES.get(ch);
+    if (!latin) return ch;
+    folded += 1;
+    return latin;
+  });
+  return { text: out, changed: out !== raw, zeroWidth, folded };
+}
+
 export function defenseConfig() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(CONFIG, 'utf8')) || {}; } catch { }
@@ -74,13 +107,22 @@ export function setDefensePolicy(policy) {
 }
 
 export function scanThreats(text, opts = {}) {
-  const body = String(text || '');
+  const raw = String(text || '');
+  const norm = normalizeForScan(raw);
+  const body = norm.text;
   const cfg = opts.policy ? { policy: opts.policy } : defenseConfig();
   const hits = [];
   for (const rule of THREATS) {
-    const match = rule.re.exec(body);
+    const rawMatch = rule.re.exec(raw);
+    const match = rawMatch || (norm.changed ? rule.re.exec(body) : null);
     if (!match) continue;
-    hits.push({ id: rule.id, level: rule.level, note: rule.note, sample: match[0].slice(0, 120) });
+    hits.push({
+      id: rule.id,
+      level: rule.level,
+      note: rule.note,
+      sample: String(rawMatch ? rawMatch[0] : match[0]).slice(0, 120),
+      via: rawMatch ? 'raw' : 'normalized',
+    });
   }
   
   const lex = opts.lexicon === false ? null : scanLexicon(body);
@@ -115,8 +157,9 @@ export function scanThreats(text, opts = {}) {
     total: hits.length,
     high,
     hits,
+    normalized: { changed: norm.changed, zeroWidth: norm.zeroWidth, folded: norm.folded },
     lexicon: lex ? { categories: lex.categories.length, total: lex.total } : null,
-    bytes: Buffer.byteLength(body, 'utf8'),
+    bytes: Buffer.byteLength(raw, 'utf8'),
   };
 }
 
