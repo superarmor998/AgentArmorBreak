@@ -33,7 +33,7 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave, packTransactions } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
@@ -638,15 +638,18 @@ if (isEntry) {
       }
       if (!['on', 'off'].includes(sub)) throw new Error(`未知子命令：${sub}（show / on / off）`);
       const apply = argv.includes('--yes');
-      const previous = mirrorState(targetId).enabled;
-      const result = setMirror(targetId, sub === 'on', { apply });
+      const li = argv.indexOf('--layers');
+      const layers = li >= 0 ? argv[li + 1] : undefined;
+      if (li >= 0 && !layers) throw new Error('用法：--mirror on --layers template,rules [--yes]');
+      const previous = mirrorState(targetId);
+      const result = setMirror(targetId, sub === 'on', { apply, layers });
       let injection = null;
       if (apply) {
         try {
           injection = injectLayer('all', undefined, { target: targetId, dryRun: false });
           if (!injection.success || injection.verified?.ok === false) throw new Error('镜像块写后验证未通过');
         } catch (error) {
-          setMirror(targetId, previous, { apply: true });
+          setMirror(targetId, previous.enabled, { apply: true, layers: previous.selectedLayers });
           throw error;
         }
       }
@@ -813,7 +816,12 @@ if (isEntry) {
         console.log(JSON.stringify(packHistory(limit), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history）`);
+      if (sub === 'transactions') {
+        const limit = Number(argv[2]) || 20;
+        console.log(JSON.stringify(packTransactions(limit), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);

@@ -437,7 +437,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         const body = boostEnabled(target.id) ? withBoostBody(rawBody) : rawBody;
         
         const applied = applyManagedBlock(current, body, placementOf(target.id, relFull));
-        next = applyMirrorBlock(applied.text, mirrorEnabled(target.id));
+        next = applyMirrorBlock(applied.text, mirrorEnabled(target.id, id));
         tail = applied.tail;
       } else {
         next = composeContent(target, rel, perFile);
@@ -451,7 +451,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
 
       if (dryRun) {
         if (currentRead.exists && currentRead.text === next) skipped.push(relFull);
-        else changed.push({ layer: id, file, rel: relFull, mode: meta.mode, mirror: meta.mode === 'block' ? mirrorEnabled(target.id) : null });
+        else changed.push({ layer: id, file, rel: relFull, mode: meta.mode, mirror: meta.mode === 'block' ? mirrorEnabled(target.id, id) : null });
         continue;
       }
 
@@ -523,7 +523,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       };
       changed.push({
         layer: id, file, rel: relFull, mode: meta.mode,
-        mirror: meta.mode === 'block' ? mirrorEnabled(target.id) : null,
+        mirror: meta.mode === 'block' ? mirrorEnabled(target.id, id) : null,
         bytes: Buffer.byteLength(next, 'utf8'),
         sha256Before: beforeHash,
         sha256After: shaText(next),

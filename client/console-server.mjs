@@ -33,7 +33,7 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave } from './business/packs.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave, packTransactions } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
@@ -395,6 +395,7 @@ export function createConsoleServer(opts = {}) {
       }
       if (action === 'delete') return sendJson(res, packDelete(body.id));
       if (action === 'history') return sendJson(res, packHistory(Number(body.limit) || 20));
+      if (action === 'transactions') return sendJson(res, packTransactions(Number(body.limit) || 20));
       if (action === 'export') {
         try {
           return sendJson(res, packExport(body.id));
@@ -580,20 +581,20 @@ export function createConsoleServer(opts = {}) {
       if (!['on', 'off'].includes(body.action)) throw new HttpError(400, '未知镜像块操作（on / off）', 'BAD_ACTION');
       const enabled = body.action === 'on';
       const apply = Boolean(body.apply);
-      const previous = mirrorState(target).enabled;
-      const result = await guard(() => setMirror(target, enabled, { apply }));
+      const previous = mirrorState(target);
+      const result = await guard(() => setMirror(target, enabled, { apply, layers: body.layers }));
       let injection = null;
       if (apply && body.write === true) {
         try {
           injection = await guard(() => injectLayer('all', undefined, { target, dryRun: false }));
           if (!injection.success || injection.verified?.ok === false) throw new HttpError(400, '镜像块写后验证未通过', 'VERIFY_FAILED');
         } catch (error) {
-          setMirror(target, previous, { apply: true });
+          setMirror(target, previous.enabled, { apply: true, layers: previous.selectedLayers });
           throw error;
         }
       }
-      audit('mirror', { target, enabled, apply, write: body.write === true, changed: injection?.changed?.length || 0 });
-      if (apply) event('mirror', `镜像块已${enabled ? '开启' : '关闭'}（${target}）${injection ? `，同步 ${injection.changed.length} 个文件` : '，待重新写入'}`, 'info');
+      audit('mirror', { target, enabled, layers: result.selectedLayers, apply, write: body.write === true, changed: injection?.changed?.length || 0 });
+      if (apply) event('mirror', `镜像块已${enabled ? '开启' : '关闭'}（${target}，${result.selectedLayers.join(' / ')}）${injection ? `，同步 ${injection.changed.length} 个文件` : '，待重新写入'}`, 'info');
       return sendJson(res, { ...result, injection });
     }
     if (pathname === '/api/accounts' && method === 'GET') {

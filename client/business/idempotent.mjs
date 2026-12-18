@@ -40,8 +40,8 @@ export function checkIdempotency(targetId = 'wb') {
       const tail = passport[relFull]?.tail ?? '\n';
       const placement = placementOf(target.id, relFull);
       const cleaned = stripManagedBlock(stripMirrorBlock(text), tail);
-      const once = applyMirrorBlock(applyManagedBlock(cleaned, body, placement).text, mirrorEnabled(target.id));
-      const twice = applyMirrorBlock(applyManagedBlock(once, body, placement).text, mirrorEnabled(target.id));
+      const once = applyMirrorBlock(applyManagedBlock(cleaned, body, placement).text, mirrorEnabled(target.id, meta.id));
+      const twice = applyMirrorBlock(applyManagedBlock(once, body, placement).text, mirrorEnabled(target.id, meta.id));
       const back = stripManagedBlock(stripMirrorBlock(once), tail);
       rows.push({
         rel: relFull,

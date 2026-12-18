@@ -16,6 +16,8 @@ const FILE = path.join(STATE_DIR, 'packs.json');
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
 const NOTE_MAX = 200;
 const HISTORY_MAX = 30;
+const TRANSACTION_FILE = path.join(STATE_DIR, 'pack-transactions.json');
+const TRANSACTION_MAX = 30;
 export const PACK_SCHEMA = 'saw-pack/1';
 
 function readAll() {
@@ -163,6 +165,43 @@ export function packHistory(limit = 20) {
   };
 }
 
+function readTransactions() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(TRANSACTION_FILE, 'utf8'));
+    return Array.isArray(raw.items) ? raw.items.filter(item => item && typeof item === 'object').slice(0, TRANSACTION_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTransaction(entry) {
+  const id = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+  try {
+    const items = [{ id, at: new Date().toISOString(), ...entry }, ...readTransactions()].slice(0, TRANSACTION_MAX);
+    const temp = `${TRANSACTION_FILE}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, `${JSON.stringify({ items }, null, 2)}\n`, 'utf8');
+    fs.renameSync(temp, TRANSACTION_FILE);
+    return { saved: true, id };
+  } catch (error) {
+    return { saved: false, id, error: String(error?.message || error).slice(0, 200) };
+  }
+}
+
+export function packTransactions(limit = 20) {
+  const all = readTransactions();
+  const max = Math.max(1, Math.min(Number(limit) || 20, TRANSACTION_MAX));
+  const items = all.slice(0, max);
+  return {
+    count: items.length,
+    total: all.length,
+    failed: all.filter(item => !item.ok).length,
+    compensated: all.filter(item => !item.ok && item.rolledBack).length,
+    unresolved: all.filter(item => !item.ok && item.failed?.length).length,
+    items,
+    file: TRANSACTION_FILE,
+  };
+}
+
 export function packSave(id, spec = {}) {
   validId(id);
   const normalized = normalizeSpec(spec);
@@ -203,6 +242,27 @@ export function packApply(id, opts = {}) {
   let boostResult = null;
   const fail = (base, hint) => {
     const rollback = dryRun ? { ok: true, restored: 0, failed: [] } : restorePackCheckpoint(checkpoint);
+    const errorText = String(
+      base.error || base.boost?.error || base.persona?.error
+      || (base.boost?.failed ? '强化段写后复核失败' : '')
+      || (base.persona && base.persona.success === false ? '人设投递失败' : ''),
+    ).slice(0, 240);
+    const journal = dryRun ? { saved: false, reason: 'dry-run' } : saveTransaction({
+      action: opts.action === 'rollback' ? 'rollback' : 'apply',
+      pack: id,
+      target,
+      ok: false,
+      exitCode: rollback.ok ? (base.exitCode || 2) : 3,
+      before: state.active,
+      after: state.active,
+      stage: base.boost ? 'boost' : 'persona',
+      error: errorText || null,
+      checkpointFiles: checkpoint ? checkpoint.length : 0,
+      rolledBack: rollback.ok,
+      restored: rollback.restored,
+      failed: rollback.failed,
+      version: VERSION,
+    });
     return {
       pack: id,
       target,
@@ -213,13 +273,15 @@ export function packApply(id, opts = {}) {
       transaction: {
         enabled: !dryRun,
         rolledBack: !dryRun && rollback.ok,
+        checkpointFiles: checkpoint ? checkpoint.length : 0,
         restored: rollback.restored,
         failed: rollback.failed,
+        journal,
       },
       exitCode: rollback.ok ? (base.exitCode || 2) : 3,
       hint: dryRun
         ? hint
-        : `${hint}${rollback.ok ? ` 已补偿恢复 ${rollback.restored} 个状态与文件项。` : ` 补偿恢复仍有 ${rollback.failed.length} 项失败，请按 transaction.failed 处理。`}`,
+        : `${hint}${rollback.ok ? ` 已补偿恢复 ${rollback.restored} 个状态与文件项。` : ` 补偿恢复仍有 ${rollback.failed.length} 项失败，请按 transaction.failed 处理。`}${journal.saved ? ` 事务记录 ${journal.id} 已保存。` : ' 事务记录保存失败。'}`,
     };
   };
 
@@ -263,7 +325,8 @@ export function packApply(id, opts = {}) {
       }
     }
 
-    let active = state.active;
+    const beforeActive = state.active;
+    let active = beforeActive;
     if (!dryRun) {
       recordHistory(state, {
         action: opts.action === 'rollback' ? 'rollback' : 'apply',
@@ -281,6 +344,23 @@ export function packApply(id, opts = {}) {
       writeAll(state);
       active = id;
     }
+
+    const journal = dryRun ? { saved: false, reason: 'dry-run' } : saveTransaction({
+      action: opts.action === 'rollback' ? 'rollback' : 'apply',
+      pack: id,
+      target,
+      ok: true,
+      exitCode: 0,
+      before: beforeActive,
+      after: id,
+      stage: 'commit',
+      error: null,
+      checkpointFiles: checkpoint ? checkpoint.length : 0,
+      rolledBack: false,
+      restored: 0,
+      failed: [],
+      version: VERSION,
+    });
 
     return {
       pack: id,
@@ -306,9 +386,10 @@ export function packApply(id, opts = {}) {
         checkpointFiles: checkpoint ? checkpoint.length : 0,
         restored: 0,
         failed: [],
+        journal,
       },
       exitCode: 0,
-      hint: dryRun ? '演练结果：确认无误后加 --yes 再执行一次。' : '已切换。重启客户端并新开会话后生效。',
+      hint: dryRun ? '演练结果：确认无误后加 --yes 再执行一次。' : `已切换。重启客户端并新开会话后生效。${journal.saved ? ` 事务记录 ${journal.id} 已保存。` : ' 事务记录保存失败。'}`,
     };
   } catch (error) {
     return fail({

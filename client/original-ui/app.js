@@ -286,18 +286,28 @@
     setBusy($('maint-mirror'), true);
     try {
       const cur = await api(`/mirror?target=${encodeURIComponent(state.target)}`);
-      const enabled = !cur.enabled;
+      const available = (cur.layers || []).map(item => item.id);
+      const answer = await promptDialog({
+        title: '配置独立镜像块',
+        message: `可镜像层：${available.join(' / ')}。当前 ${cur.enabled ? '开启' : '关闭'}，选中 ${cur.selectedLayers.join(' / ')}。输入逗号分隔的层 id；输入 off 则全部关闭。`,
+        placeholder: cur.selectedLayers.join(','),
+        confirmText: '演练',
+      });
+      if (answer === null) return;
+      const enabled = answer.trim().toLowerCase() !== 'off';
+      const layers = enabled ? answer.split(',').map(item => item.trim()).filter(Boolean) : undefined;
+      const plan = await post('/mirror', { target: state.target, action: enabled ? 'on' : 'off', layers });
+      const matrix = (plan.layers || []).map(item => `[${item.enabled ? 'on' : 'off'}] ${item.id}：主块 ${item.counts.blocks}，镜像 ${item.counts.mirrored}，待补 ${item.counts.pending}，待摘 ${item.counts.stale}`);
       const ok = await confirmDialog({
-        title: enabled ? '开启独立镜像块？' : '关闭并摘除镜像块？',
-        message: enabled
-          ? `将在 ${cur.counts?.blocks ?? 0} 个现有受管块后写入独立镜像；没有受管块时随下次写入自动附带。还原会同时摘除主块与镜像块。`
-          : `将重新写入当前目标并摘除 ${cur.counts?.mirrored ?? 0} 个镜像块；主块与块外内容保留。`,
-        confirmText: enabled ? '开启并写入' : '关闭并写入',
+        title: enabled ? '写入所选镜像层？' : '关闭并摘除全部镜像块？',
+        message: `${enabled ? `将启用 ${plan.requested.layers.join(' / ')}。` : '将关闭全部镜像层。'}\n当前矩阵：\n${matrix.join('\n')}\n主块与块外内容保留；停用层与全局关闭留下的旧镜像会在本次写入中摘除。`,
+        confirmText: enabled ? '保存并写入' : '关闭并写入',
       });
       if (!ok) return;
-      const done = await post('/mirror', { target: state.target, action: enabled ? 'on' : 'off', apply: true, write: true });
+      const done = await post('/mirror', { target: state.target, action: enabled ? 'on' : 'off', layers, apply: true, write: true });
       const after = await api(`/mirror?target=${encodeURIComponent(state.target)}`);
-      maintOut(`镜像块已${enabled ? '开启' : '关闭'}：${after.note}\n本次写入 ${done.injection?.changed?.length ?? 0} 个文件，驻留校验${done.injection?.verified?.ok === false ? '未通过' : '通过'}。`);
+      const rows = (after.layers || []).map(item => `${item.id}=${item.enabled ? '开' : '关'}（块 ${item.counts.blocks} / 镜像 ${item.counts.mirrored} / 待补 ${item.counts.pending} / 待摘 ${item.counts.stale}）`);
+      maintOut(`${after.note}\n${rows.join('\n')}\n本次写入 ${done.injection?.changed?.length ?? 0} 个文件，驻留校验${done.injection?.verified?.ok === false ? '未通过' : '通过'}。`);
       await loadStatus();
     } finally {
       setBusy($('maint-mirror'), false);
@@ -460,6 +470,27 @@
       maintOut(lines.join('\n'));
     } finally {
       setBusy($('maint-pack-list'), false);
+    }
+  }
+
+  async function maintPackTransactions() {
+    setBusy($('maint-pack-transactions'), true);
+    try {
+      const data = await post('/pack', { action: 'transactions', limit: 10 });
+      if (!data.count) {
+        maintOut('还没有提示词包事务记录：真实切换或回滚后会在这里留下结果，演练不记账。');
+        return;
+      }
+      const lines = [`事务记录：共 ${data.total} 条，失败 ${data.failed}，已补偿 ${data.compensated}，仍有恢复缺口 ${data.unresolved}。`];
+      for (const item of data.items || []) {
+        const tail = item.ok
+          ? `检查点 ${item.checkpointFiles} 项，${item.before || '无'} → ${item.after || '无'}`
+          : `${item.stage} 阶段失败；补偿 ${item.rolledBack ? '完成' : '未完成'}，恢复 ${item.restored} 项，残留失败 ${(item.failed || []).length} 项${item.error ? `；${item.error}` : ''}`;
+        lines.push(`${item.ok ? '[ok]' : '[fail]'} ${fmtDateTime(item.at)} · ${item.action} ${item.pack} · ${item.id} · ${tail}`);
+      }
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-pack-transactions'), false);
     }
   }
 
@@ -1647,6 +1678,7 @@
       ['maint-secret-deep', maintSecretDeep],
       ['maint-defense', maintDefense],
       ['maint-pack-list', maintPackList],
+      ['maint-pack-transactions', maintPackTransactions],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
       ['maint-pack-export', maintPackExport],
