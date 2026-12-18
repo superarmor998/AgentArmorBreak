@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.17.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.17.0/AgentArmorBreak-v1.17.0.exe) |
-| 体积 | 94,035,616 字节（89.7 MB） |
-| SHA-256 | `d1b2ea8f4d161a7fd9d274815f6d99e4ba7da60d4973f04a211ae1c68c166334` |
+| 文件 | [`AgentArmorBreak-v1.18.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.18.0/AgentArmorBreak-v1.18.0.exe) |
+| 体积 | 94,126,240 字节（89.8 MB） |
+| SHA-256 | `d0d1dfadf82ad38afd45e9102e15fda5757b63a83e110f2f5433b8cdd148ddfc` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.17.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.18.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -282,14 +282,15 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🔐 **密钥体检** | `--secret-scan` 只读扫描会话快照里的密钥形态（sk-/ghp_/AKIA/JWT/键值对等），命中一律脱敏展示；`--secret-clean` 默认演练，确认后把含密钥形态的快照挪进隔离目录并留 manifest（原路径与 SHA-256 可搬回） |
 | 🧱 **写入守卫** | 读不干净就跳过：GBK / UTF-16 / 二进制文件判不可读，不写一字节；写入前按上次 SHA 判外部改动，块外修改原样保留并如实报告，整写层被外部改写记冲突 |
 | 🛡️ **控制面收口** | 控制台逐请求校验回环对端与 Host 头（防 DNS rebinding），端口被占用时自动顺延相邻端口；审计记录落盘前先脱敏 |
-| 🧪 **固定验收** | `--acceptance` 在隔离沙箱用独立子进程跑固定九步：预演不写盘 → 注入回读验证 → 幂等 → 快照导出 → 卸载逐字节复原 → 快照重开 → 孤儿块清扫 → 卸载重装 → 冷启动状态；单步硬超时，任一失败退出 1 |
+| 🧪 **固定验收** | `--acceptance` 在隔离沙箱用独立子进程跑固定九步：预演不写盘 → 注入回读验证 → 幂等 → 快照导出 → 卸载逐字节复原 → 快照重开 → 孤儿块清扫 → 卸载重装 → 冷启动状态；单步硬超时，任一失败退出 1；最近 20 次源码 / SEA 结果与九步明细落盘，`--acceptance-history [条数]` 或控制台接口回查 |
 | 🧩 **提示词包** | `--pack save / apply` 把人设与尾部强化段打包成命名预设，一次切换并记当前生效包；先人设后强化段，人设失败不动强化段；默认演练，`--yes` 才落盘 |
 | 🕰️ **人设版本** | 同一个人设被覆盖前自动留历史版本（每个 id 保留最近两版），`--persona history` 查看、`--persona restore <id> <版本号>` 回滚 |
 | 🧬 **检测归一化** | 防御扫描先剥零宽字符、NFKC 规范化、西里尔 / 希腊形近字折叠到拉丁再匹配，命中标注来源为归一化后文本 |
 | ⌨️ **命令行注入** | `--inject` / `--restore` 命令行直调：默认演练，`--yes` 才落盘，支持 `--target` / `--layer` / `--require-closed` |
 | 🎯 **规则级裁决** | `--defense rule <规则id> <allow\|ask\|block\|reset>` 对单条规则单独覆盖动作（优先于全局策略，reset 清除）；`--defense max <字符数>` 设定扫描上限（默认 160000，0 恢复），超长文本只扫前 N 字符且未覆盖的尾部不静默放行，决策至少升到 ask 并标 `truncated.escalated` |
 | 📦 **提示词包分享** | `--pack export <id> <文件>` 导出带 schema、人设正文与 SHA-256 校验和的分享包；`--pack import <文件> [--force] [--yes]` 先整份校验（格式 / 人设 / 校验和），坏包直接拒绝不半途落盘，默认演练，同名包需 `--force` 才覆盖 |
-| 🗜️ **提示词包历史** | `--pack history [条数]` 查看最近切换记录：真正落盘的 apply / import / delete 才记，带时间、切换前后包 id、目标与人设 / 强化段；控制台「提示词包」列出当前生效包并可先演练再确认切换 |
+| 🗜️ **提示词包历史** | `--pack history [条数]` 查看最近切换记录：真正落盘的 apply / rollback / import / delete 才记，带时间、切换前后包 id、目标与人设 / 强化段；`--pack rollback [--yes]` 沿当前包的最近切换记录回滚到上一生效包，默认演练，上一包已删除时不跨级猜测 |
+| 🎯 **命名作用域** | `--scope save <id> --targets wb,dsh` 保存目标白名单，`--scope use <id>` 启用、`--scope off` 关闭；启用后白名单外目标在演练与实写前都拦截，提示词包与强化段同受约束，还原始终放行；空白名单不保存、不启用 |
 | 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 

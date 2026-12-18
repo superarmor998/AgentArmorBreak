@@ -9,6 +9,7 @@ import { STATE_DIR, VERSION } from './config.mjs';
 import { targetById } from './targets.mjs';
 import { personaApply, personaRead, personaWrite } from './personas.mjs';
 import { setBoost } from './boost.mjs';
+import { assertTargetInScope } from './scopes.mjs';
 
 const FILE = path.join(STATE_DIR, 'packs.json');
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
@@ -145,6 +146,7 @@ export function packApply(id, opts = {}) {
   if (!spec) throw new Error(`提示词包不存在：${id}（先 --pack list）`);
   const dryRun = Boolean(opts.dryRun);
   const target = spec.target || 'wb';
+  assertTargetInScope(target);
 
   let personaResult = null;
   let boostResult = null;
@@ -205,7 +207,7 @@ export function packApply(id, opts = {}) {
   let active = state.active;
   if (!dryRun) {
     recordHistory(state, {
-      action: 'apply',
+      action: opts.action === 'rollback' ? 'rollback' : 'apply',
       id,
       ok: true,
       before: state.active,
@@ -225,6 +227,7 @@ export function packApply(id, opts = {}) {
     pack: id,
     target,
     dryRun,
+    action: opts.action === 'rollback' ? 'rollback' : 'apply',
     ok: true,
     persona: personaResult
       ? { success: true, persona: personaResult.persona, changed: personaResult.results?.[0]?.changed ?? 0 }
@@ -240,6 +243,51 @@ export function packApply(id, opts = {}) {
     active,
     exitCode: 0,
     hint: dryRun ? '演练结果：确认无误后加 --yes 再执行一次。' : '已切换。重启客户端并新开会话后生效。',
+  };
+}
+
+
+
+export function packRollback(opts = {}) {
+  const state = readAll();
+  const current = state.active;
+  const entry = (state.history || []).find(item => (
+    (item.action === 'apply' || item.action === 'rollback')
+      && item.ok === true && item.after === current && item.before && item.before !== current
+  ));
+  if (!current || !entry) {
+    return {
+      ok: false,
+      dryRun: Boolean(opts.dryRun),
+      active: current,
+      from: current,
+      to: null,
+      reason: current ? '当前生效包没有可回滚的上一个包' : '当前没有生效包，无法回滚',
+      exitCode: 2,
+    };
+  }
+  const previous = String(entry.before);
+  if (!state.packs[previous]) {
+    return {
+      ok: false,
+      dryRun: Boolean(opts.dryRun),
+      active: current,
+      from: current,
+      to: previous,
+      missing: previous,
+      reason: `上一个提示词包已被删除：${previous}，未自动跳到更早历史`,
+      exitCode: 2,
+    };
+  }
+  const result = packApply(previous, { dryRun: Boolean(opts.dryRun), action: 'rollback' });
+  return {
+    ...result,
+    rollback: true,
+    from: current,
+    to: previous,
+    hint: result.ok
+      ? (result.dryRun ? `演练通过：将从 ${current} 回滚到 ${previous}；确认加 --yes。` : `已从 ${current} 回滚到 ${previous}。`)
+      : result.hint,
   };
 }
 

@@ -33,8 +33,8 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packSave } from './business/packs.mjs';
-import { runAcceptance } from './business/acceptance.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave } from './business/packs.mjs';
+import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
@@ -66,6 +66,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
+import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
@@ -129,6 +130,9 @@ export function createConsoleServer(opts = {}) {
     if (error instanceof HttpError) return error;
     if (error?.code === 'CLIENT_RUNNING' || error?.code === 'PAUSED') {
       return new HttpError(409, String(error.message || error).slice(0, 300), error.code);
+    }
+    if (error?.code === 'OUT_OF_SCOPE') {
+      return new HttpError(400, String(error.message || error).slice(0, 300), error.code);
     }
     return new HttpError(400, String(error?.message || error).slice(0, 300), 'BAD_REQUEST');
   }
@@ -413,12 +417,47 @@ export function createConsoleServer(opts = {}) {
         audit('pack.apply', { pack: body.id, dryRun: body.dryRun !== false, ok: result.ok });
         return sendJson(res, result);
       }
+      if (action === 'rollback') {
+        const result = packRollback({ dryRun: body.dryRun !== false });
+        audit('pack.rollback', { from: result.from, to: result.to, dryRun: body.dryRun !== false, ok: result.ok });
+        return sendJson(res, result);
+      }
       throw new HttpError(400, '未知提示词包操作', 'BAD_ACTION');
+    }
+    if (pathname === '/api/acceptance' && method === 'GET') {
+      return sendJson(res, acceptanceHistory(Number(url.searchParams.get('limit')) || 20));
     }
     if (pathname === '/api/acceptance' && method === 'POST') {
       const result = runAcceptance();
       audit('acceptance', { ok: result.ok, passed: result.passed, total: result.total });
       return sendJson(res, result);
+    }
+    if (pathname === '/api/scope' && method === 'GET') return sendJson(res, scopeInfo());
+    if (pathname === '/api/scope' && method === 'POST') {
+      const body = await readJson(req);
+      const action = String(body.action || 'list');
+      if (action === 'list') return sendJson(res, scopeInfo());
+      if (action === 'save') {
+        const result = scopeSave(body.id, body.targets ?? body.target, body.note);
+        audit('scope.save', { id: result.saved, targets: result.scopes.find(item => item.id === result.saved)?.targets || [] });
+        return sendJson(res, result);
+      }
+      if (action === 'use') {
+        const result = scopeUse(body.id);
+        audit('scope.use', { id: result.active, targets: result.targets });
+        return sendJson(res, result);
+      }
+      if (action === 'off') {
+        const result = scopeOff();
+        audit('scope.off', { previous: result.previous });
+        return sendJson(res, result);
+      }
+      if (action === 'delete') {
+        const result = scopeDelete(body.id);
+        audit('scope.delete', { id: result.deleted });
+        return sendJson(res, result);
+      }
+      throw new HttpError(400, '未知作用域操作', 'BAD_ACTION');
     }
     if (pathname === '/api/uninstall' && method === 'POST') {
       const body = await readJson(req);

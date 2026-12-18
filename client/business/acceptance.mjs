@@ -9,12 +9,43 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
-import { VERSION } from './config.mjs';
+import { STATE_DIR, VERSION } from './config.mjs';
 import { IS_SEA, exePath } from '../runtime.mjs';
 import { targetById } from './targets.mjs';
 
 const CHILD_TIMEOUT_MS = 60000;
 const BLOCK_BEGIN = '[[wbps:begin]]';
+const HISTORY_FILE = path.join(STATE_DIR, 'acceptance-history.json');
+const HISTORY_MAX = 20;
+
+function readHistory() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    return Array.isArray(raw) ? raw.filter(item => item && typeof item === 'object' && typeof item.id === 'string').slice(0, HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(result) {
+  const entry = {
+    id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+    ...result,
+  };
+  const items = [entry, ...readHistory()].slice(0, HISTORY_MAX);
+  fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+  const temp = `${HISTORY_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(items, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, HISTORY_FILE);
+  return { saved: true, id: entry.id, count: items.length, file: HISTORY_FILE };
+}
+
+export function acceptanceHistory(limit = 20) {
+  const all = readHistory();
+  const max = Math.max(1, Math.min(Number(limit) || 20, HISTORY_MAX));
+  const items = all.slice(0, max);
+  return { count: items.length, total: all.length, items, file: HISTORY_FILE, exitCode: 0 };
+}
 
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -74,7 +105,8 @@ function countBlocks(files) {
   return count;
 }
 
-export function runAcceptance() {
+export function runAcceptance(opts = {}) {
+  const started = Date.now();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'saw-acceptance-'));
   const cases = [];
   const add = (id, title, ok, detail = '') => {
@@ -190,17 +222,28 @@ export function runAcceptance() {
 
   const passed = cases.filter(item => item.ok).length;
   const ok = cases.length > 0 && passed === cases.length;
-  return {
+  const result = {
     ok,
     at: new Date().toISOString(),
     version: VERSION,
     runtime: IS_SEA ? 'sea' : 'source',
     sandboxed: true,
     timeoutMs: CHILD_TIMEOUT_MS,
+    durationMs: Date.now() - started,
     total: cases.length,
     passed,
     failed: cases.length - passed,
     cases,
     exitCode: ok ? 0 : 1,
   };
+  if (opts.record === false) {
+    result.history = { saved: false, disabled: true, file: HISTORY_FILE };
+  } else {
+    try {
+      result.history = saveHistory(result);
+    } catch (error) {
+      result.history = { saved: false, error: String(error?.message || error).slice(0, 240), file: HISTORY_FILE };
+    }
+  }
+  return result;
 }

@@ -22,6 +22,7 @@ import { placementOf } from './anchor-pins.mjs';
 import { isPaused } from './pause-state.mjs';
 import { boostEnabled, withBoostBody } from './boost.mjs';
 import { assertProcessGate } from './procgate.mjs';
+import { assertTargetInScope } from './scopes.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -358,6 +359,7 @@ function readStrict(file) {
 
 export function injectLayer(layer = 'all', content, opts = {}) {
   const target = targetById(opts.target || 'wb');
+  assertTargetInScope(target.id);
   const dryRun = Boolean(opts.dryRun);
   if (content !== undefined && content !== null && typeof content !== 'string') {
     throw new Error('content 必须是字符串');

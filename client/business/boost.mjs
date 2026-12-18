@@ -14,6 +14,7 @@ import { STATE_DIR } from './config.mjs';
 import { WBPS_BLOCK_RE, WBPS_BEGIN, WBPS_END, targetById } from './targets.mjs';
 import { recordRewrite } from './manifest.mjs';
 import { isPaused } from './pause-state.mjs';
+import { assertTargetInScope } from './scopes.mjs';
 
 const STATE_FILE = path.join(STATE_DIR, 'boost.json');
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
@@ -186,6 +187,7 @@ export function boostState(targetId = 'wb') {
 
 export function setBoost(targetId = 'wb', enabled, opts = {}) {
   const target = targetById(targetId);
+  assertTargetInScope(target.id);
   const apply = Boolean(opts.apply);
   const want = Boolean(enabled);
 

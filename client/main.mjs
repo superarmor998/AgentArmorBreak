@@ -33,8 +33,8 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packSave } from './business/packs.mjs';
-import { runAcceptance } from './business/acceptance.mjs';
+import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave } from './business/packs.mjs';
+import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
 import { createSnapshot, listSnapshots, rollbackSnapshot } from './business/snapshots.mjs';
@@ -61,6 +61,7 @@ import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
 import { evaluateProcessGate } from './business/procgate.mjs';
+import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 
 
@@ -662,6 +663,39 @@ if (isEntry) {
       console.error(`进程门禁检查失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (argv[0] === '--scope') {
+    
+    const sub = argv[1] || 'list';
+    try {
+      if (sub === 'list' || sub === 'show') {
+        console.log(JSON.stringify(scopeInfo(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'save') {
+        const id = argv[2];
+        const ti = argv.indexOf('--targets');
+        const ni = argv.indexOf('--note');
+        if (!id || ti < 0) throw new Error('用法：--scope save <id> --targets wb,dsh [--note 说明]');
+        console.log(JSON.stringify(scopeSave(id, argv[ti + 1], ni >= 0 ? argv[ni + 1] : ''), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'use') {
+        console.log(JSON.stringify(scopeUse(argv[2]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'off') {
+        console.log(JSON.stringify(scopeOff(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'delete') {
+        console.log(JSON.stringify(scopeDelete(argv[2]), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / use / off / delete）`);
+    } catch (err) {
+      console.error(`作用域操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--inject' || argv[0] === '--restore') {
     
     const inject = argv[0] === '--inject';
@@ -679,7 +713,7 @@ if (isEntry) {
       process.exit(result.success === false ? 2 : 0);
     } catch (err) {
       console.error(`${inject ? '注入' : '还原'}失败：${err?.message || err}`);
-      process.exit(err?.code === 'PAUSED' ? 1 : 3);
+      process.exit(err?.code === 'PAUSED' ? 1 : (err?.code === 'OUT_OF_SCOPE' ? 2 : 3));
     }
   } else if (argv[0] === '--pack') {
     
@@ -708,6 +742,11 @@ if (isEntry) {
         const id = argv[2];
         if (!id) throw new Error('用法：--pack apply <id> [--yes]');
         const result = packApply(id, { dryRun: !argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      if (sub === 'rollback') {
+        const result = packRollback({ dryRun: !argv.includes('--yes') });
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
       }
@@ -743,9 +782,17 @@ if (isEntry) {
         console.log(JSON.stringify(packHistory(limit), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / delete / export / import / history）`);
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
+      process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);
+    }
+  } else if (argv[0] === '--acceptance-history') {
+    try {
+      console.log(JSON.stringify(acceptanceHistory(Number(argv[1]) || 20), null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`验收历史读取失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--acceptance') {

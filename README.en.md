@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.17.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.17.0/AgentArmorBreak-v1.17.0.exe) |
-| Size | 94,035,616 bytes (89.7 MB) |
-| SHA-256 | `d1b2ea8f4d161a7fd9d274815f6d99e4ba7da60d4973f04a211ae1c68c166334` |
+| File | [`AgentArmorBreak-v1.18.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.18.0/AgentArmorBreak-v1.18.0.exe) |
+| Size | 94,126,240 bytes (89.8 MB) |
+| SHA-256 | `d0d1dfadf82ad38afd45e9102e15fda5757b63a83e110f2f5433b8cdd148ddfc` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.17.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.18.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -230,14 +230,15 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔐 **Secret health check** | `--secret-scan` scans session snapshots read-only for key shapes (sk-/ghp_/AKIA/JWT/key-value pairs) and masks every hit; `--secret-clean` is a dry run by default and then moves matching snapshots into a quarantine folder with a manifest (original path + SHA-256) so they can be moved back |
 | 🧱 **Write guards** | Unreadable encodings are skipped without touching a byte (GBK / UTF-16 / binary); before writing, the previous SHA detects external edits — outside-block edits stay intact and are reported, whole-file layers record a conflict |
 | 🛡️ **Control-plane hardening** | Every console request checks the loopback peer and Host header (DNS-rebinding guard); a busy port rolls over to the next free one; audit entries are redacted before they hit disk |
-| 🧪 **Fixed acceptance suite** | `--acceptance` runs nine fixed steps in an isolated sandbox via child processes: dry-run writes nothing → inject and read back → idempotent → snapshot export → uninstall byte-identical restore → reopen from snapshot → orphan block purge → reinstall after uninstall → cold-start status; per-step hard timeout, exit 1 on any failure |
+| 🧪 **Fixed acceptance suite** | `--acceptance` runs nine fixed steps in an isolated sandbox via child processes: dry-run writes nothing → inject and read back → idempotent → snapshot export → uninstall byte-identical restore → reopen from snapshot → orphan block purge → reinstall after uninstall → cold-start status; per-step hard timeout, exit 1 on any failure; the latest 20 source / SEA runs and all nine case results are persisted for `--acceptance-history [count]` and the console API |
 | 🧩 **Prompt packs** | `--pack save / apply` bundles a persona with the tail boost segment as a named preset; one switch records the active pack; persona first, boost second, a failed persona leaves boost untouched; dry-run by default, `--yes` writes |
 | 🕰️ **Persona versions** | Overwriting a persona archives the previous content first (two most recent versions kept per id); `--persona history` lists them, `--persona restore <id> <version>` rolls back |
 | 🧬 **Scan normalization** | Defense scans strip zero-width characters, apply NFKC and fold Cyrillic / Greek homoglyphs to Latin before matching; hits record that they came from normalized text |
 | ⌨️ **CLI inject / restore** | `--inject` / `--restore` from the command line: dry-run by default, `--yes` writes; supports `--target` / `--layer` / `--require-closed` |
 | 🎯 **Per-rule verdicts** | `--defense rule <rule-id> <allow\|ask\|block\|reset>` overrides the action for a single rule (wins over the global policy, reset clears it); `--defense max <chars>` sets the scan limit (default 160000, 0 restores it) — longer text scans only the first N chars and the uncovered tail is never silently allowed: the decision is raised to at least ask and `truncated.escalated` is set |
 | 📦 **Prompt pack sharing** | `--pack export <id> <file>` writes a shareable bundle with schema, persona text and an SHA-256 digest; `--pack import <file> [--force] [--yes]` validates the whole bundle first (schema / persona / digest), rejects bad bundles without partial writes, is dry-run by default, and refuses to overwrite an existing pack id unless `--force` |
-| 🗜️ **Pack history** | `--pack history [count]` lists recent switches: only real writes (apply / import / delete) are recorded, with time, before/after pack ids, target and persona / boost; the console's Prompt Packs panel shows the active pack and switches after a dry run and confirmation |
+| 🗜️ **Pack history** | `--pack history [count]` lists real writes (apply / rollback / import / delete) with time, before/after pack ids, target and persona / boost; `--pack rollback [--yes]` follows the active pack's latest switch back to its predecessor, is dry-run by default, and refuses to skip over a deleted predecessor |
+| 🎯 **Named scopes** | `--scope save <id> --targets wb,dsh` saves a target allowlist, `--scope use <id>` enables it and `--scope off` disables it; while enabled, dry runs and real writes outside the allowlist are rejected before touching files, including prompt packs and boost, while restore stays available; an empty allowlist is never saved or enabled |
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 
