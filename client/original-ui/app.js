@@ -282,6 +282,28 @@
     }
   }
 
+  async function maintMirror() {
+    setBusy($('maint-mirror'), true);
+    try {
+      const cur = await api(`/mirror?target=${encodeURIComponent(state.target)}`);
+      const enabled = !cur.enabled;
+      const ok = await confirmDialog({
+        title: enabled ? '开启独立镜像块？' : '关闭并摘除镜像块？',
+        message: enabled
+          ? `将在 ${cur.counts?.blocks ?? 0} 个现有受管块后写入独立镜像；没有受管块时随下次写入自动附带。还原会同时摘除主块与镜像块。`
+          : `将重新写入当前目标并摘除 ${cur.counts?.mirrored ?? 0} 个镜像块；主块与块外内容保留。`,
+        confirmText: enabled ? '开启并写入' : '关闭并写入',
+      });
+      if (!ok) return;
+      const done = await post('/mirror', { target: state.target, action: enabled ? 'on' : 'off', apply: true, write: true });
+      const after = await api(`/mirror?target=${encodeURIComponent(state.target)}`);
+      maintOut(`镜像块已${enabled ? '开启' : '关闭'}：${after.note}\n本次写入 ${done.injection?.changed?.length ?? 0} 个文件，驻留校验${done.injection?.verified?.ok === false ? '未通过' : '通过'}。`);
+      await loadStatus();
+    } finally {
+      setBusy($('maint-mirror'), false);
+    }
+  }
+
   async function maintScope() {
     setBusy($('maint-scope'), true);
     try {
@@ -502,6 +524,80 @@
       if (done.ok) await loadStatus();
     } finally {
       setBusy($('maint-pack-rollback'), false);
+    }
+  }
+
+  async function maintPackExport() {
+    setBusy($('maint-pack-export'), true);
+    try {
+      const list = await api('/pack');
+      if (!list.count) {
+        maintOut('还没有可导出的提示词包。');
+        return;
+      }
+      const id = await promptDialog({
+        title: '导出提示词包',
+        message: `输入要导出的包 id：${list.packs.map(item => item.id).join('、')}。导出文件包含人设正文与 SHA-256 校验和。`,
+        placeholder: list.active || list.packs[0]?.id || '',
+        confirmText: '导出',
+      });
+      if (id === null) return;
+      const bundle = await post('/pack', { action: 'export', id: id.trim() });
+      const blob = new Blob([`${JSON.stringify(bundle, null, 2)}\n`], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `AgentArmorBreak-pack-${bundle.pack.id}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      maintOut(`已导出 ${bundle.pack.id}：${bundle.sha256}；人设 ${bundle.persona ? `${bundle.persona.id}（${bundle.persona.bytes} B）` : '无'}。`);
+    } finally {
+      setBusy($('maint-pack-export'), false);
+    }
+  }
+
+  function maintPackImport() {
+    const input = $('maint-pack-file');
+    if (input) input.click();
+  }
+
+  async function maintPackFile(file) {
+    if (!file) return;
+    setBusy($('maint-pack-import'), true);
+    try {
+      if (file.size > 192 * 1024) throw new Error('提示词包超过 192 KB，请改用 CLI --pack import，避免控制台请求体超限');
+      const text = await file.text();
+      let force = false;
+      let plan = await post('/pack', { action: 'import', text });
+      if (plan.conflict) {
+        const overwrite = await confirmDialog({
+          title: '覆盖同名提示词包？',
+          message: `${plan.id} 已存在。继续演练覆盖；覆盖时原有人设会先进入版本历史。`,
+          confirmText: '继续',
+          danger: true,
+        });
+        if (!overwrite) return;
+        force = true;
+        plan = await post('/pack', { action: 'import', text, force });
+      }
+      if (!plan.ok) {
+        maintOut(`导入未通过：${plan.reason || plan.hint || '格式或校验和错误'}`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '导入提示词包？',
+        message: `校验通过：${plan.id}（sha256 ${plan.sha256}）。目标 ${plan.pack.target}；人设 ${plan.persona ? `${plan.persona.id}，${plan.persona.action === 'update' ? '覆盖前自动留版' : '新建'}` : '无'}。`,
+        confirmText: '导入',
+      });
+      if (!ok) return;
+      const done = await post('/pack', { action: 'import', text, apply: true, force });
+      maintOut(done.ok
+        ? `已导入 ${done.id}：包与人设正文均已落盘；当前生效包仍为 ${done.active || '无'}。`
+        : `导入失败：${done.reason || done.hint || '操作失败'}`);
+    } finally {
+      setBusy($('maint-pack-import'), false);
     }
   }
 
@@ -1540,6 +1636,7 @@
       ['maint-resume', maintResume],
       ['maint-boost-on', () => maintBoost(true)],
       ['maint-boost-off', () => maintBoost(false)],
+      ['maint-mirror', maintMirror],
       ['maint-scope', maintScope],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
@@ -1552,12 +1649,23 @@
       ['maint-pack-list', maintPackList],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
+      ['maint-pack-export', maintPackExport],
+      ['maint-pack-import', maintPackImport],
       ['maint-acceptance', maintAcceptance],
       ['maint-acceptance-history', maintAcceptanceHistory],
     ];
     for (const [id, fn] of maintBindings) {
       const node = $(id);
       if (node) node.onclick = () => fn().catch(error => toast(error.message, true));
+    }
+    const packFile = $('maint-pack-file');
+    if (packFile) {
+      packFile.onchange = async () => {
+        const file = packFile.files?.[0];
+        try { await maintPackFile(file); }
+        catch (error) { toast(error.message, true); }
+        finally { packFile.value = ''; }
+      };
     }
 
     $('score-run').onclick = runScore;

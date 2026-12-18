@@ -57,6 +57,7 @@ import {
 import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './business/update.mjs';
 import { pauseAll, pauseTarget, resumeTarget } from './business/pause.mjs';
 import { boostState, setBoost } from './business/boost.mjs';
+import { mirrorState, setMirror } from './business/mirror.mjs';
 import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
@@ -624,6 +625,36 @@ if (isEntry) {
     } catch (err) {
       console.error(`强化段操作失败：${err?.message || err}`);
       process.exit(err?.code === 'PAUSED' ? 1 : 3);
+    }
+  } else if (argv[0] === '--mirror') {
+    const sub = argv[1] || 'show';
+    const ti = argv.indexOf('--target');
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
+    try {
+      if (sub === 'show' || sub === 'status') {
+        const state = mirrorState(targetId);
+        console.log(JSON.stringify(state, null, 2));
+        process.exit(state.exitCode ?? 0);
+      }
+      if (!['on', 'off'].includes(sub)) throw new Error(`未知子命令：${sub}（show / on / off）`);
+      const apply = argv.includes('--yes');
+      const previous = mirrorState(targetId).enabled;
+      const result = setMirror(targetId, sub === 'on', { apply });
+      let injection = null;
+      if (apply) {
+        try {
+          injection = injectLayer('all', undefined, { target: targetId, dryRun: false });
+          if (!injection.success || injection.verified?.ok === false) throw new Error('镜像块写后验证未通过');
+        } catch (error) {
+          setMirror(targetId, previous, { apply: true });
+          throw error;
+        }
+      }
+      console.log(JSON.stringify({ ...result, injection }, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`镜像块操作失败：${err?.message || err}`);
+      process.exit(err?.code === 'PAUSED' ? 1 : (err?.code === 'OUT_OF_SCOPE' ? 2 : 3));
     }
   } else if (argv[0] === '--accounts') {
     

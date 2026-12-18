@@ -12,9 +12,10 @@ import crypto from 'node:crypto';
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { RULE_FILES, RULE_CONTENTS } from './rules-content.mjs';
 import {
-  TARGETS, TARGET_IDS, WBPS_BLOCK_RE, applyManagedBlock, applyModeBlock, layerById,
-  probeTracks, stripManagedBlock, targetById, targetLayers,
+  TARGETS, TARGET_IDS, WBPS_BLOCK_RE, MIRROR_RE, applyManagedBlock, applyMirrorBlock, applyModeBlock, layerById,
+  probeTracks, stripManagedBlock, stripMirrorBlock, targetById, targetLayers,
 } from './targets.mjs';
+import { mirrorEnabled, mirrorState } from './mirror.mjs';
 import { recordRewrite } from './manifest.mjs';
 import { layerPriority } from './priority.mjs';
 import { disabledLayers } from './layers.mjs';
@@ -113,6 +114,7 @@ function fileInfo(target, layer, rel) {
       mtime: stat.mtime.toISOString(),
       sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
       canary: canary.test(content),
+      mirror: MIRROR_RE.test(content),
     };
   } catch {
     return { exists: false, size: 0, mtime: null, sha256: null, canary: false };
@@ -145,6 +147,7 @@ export function getInjectionStatus(targetId = 'wb') {
     probe,
     
     tracks: probeTracks(target.id),
+    mirror: mirrorState(target.id),
     layers,
     counts: {
       total: layers.length,
@@ -322,6 +325,8 @@ function verifyInjected(changed, target) {
     try {
       const text = fs.readFileSync(item.file, 'utf8');
       if (item.mode === 'block' && !WBPS_BLOCK_RE.test(text)) reason = '受管块缺失';
+      else if (item.mode === 'block' && item.mirror === true && !MIRROR_RE.test(text)) reason = '镜像块缺失';
+      else if (item.mode === 'block' && item.mirror === false && MIRROR_RE.test(text)) reason = '旧镜像块未摘除';
       else if (!text.trim()) reason = '文件为空';
       else if (!target.canary.test(text)) reason = '未命中本工具特征';
       else ok = true;
@@ -432,7 +437,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         const body = boostEnabled(target.id) ? withBoostBody(rawBody) : rawBody;
         
         const applied = applyManagedBlock(current, body, placementOf(target.id, relFull));
-        next = applied.text;
+        next = applyMirrorBlock(applied.text, mirrorEnabled(target.id));
         tail = applied.tail;
       } else {
         next = composeContent(target, rel, perFile);
@@ -446,7 +451,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
 
       if (dryRun) {
         if (currentRead.exists && currentRead.text === next) skipped.push(relFull);
-        else changed.push({ layer: id, file, rel: relFull, mode: meta.mode });
+        else changed.push({ layer: id, file, rel: relFull, mode: meta.mode, mirror: meta.mode === 'block' ? mirrorEnabled(target.id) : null });
         continue;
       }
 
@@ -461,7 +466,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       const currentSha = currentRead.exists ? shaText(currentRead.text) : null;
       const storedTail = !heal && entry && typeof entry.tail === 'string' ? entry.tail : (typeof tail === 'string' ? tail : '\n');
       if (meta.mode === 'block' && hadBlock && entry && entry.outsideSha) {
-        const outsideNow = shaText(stripManagedBlock(currentRead.text, storedTail));
+        const outsideNow = shaText(stripManagedBlock(stripMirrorBlock(currentRead.text), storedTail));
         if (outsideNow !== entry.outsideSha) {
           outsideEdits.push({ rel: relFull, kind: 'outside-block-edit' });
         }
@@ -510,7 +515,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         anchorLine,
         
         sha: shaText(next),
-        outsideSha: meta.mode === 'block' ? shaText(stripManagedBlock(next, storedTail)) : null,
+        outsideSha: meta.mode === 'block' ? shaText(stripManagedBlock(stripMirrorBlock(next), storedTail)) : null,
         conflict: conflict
           ? { kind: conflict.kind, at: new Date().toISOString(), actualSha: conflict.actualSha }
           : null,
@@ -518,6 +523,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       };
       changed.push({
         layer: id, file, rel: relFull, mode: meta.mode,
+        mirror: meta.mode === 'block' ? mirrorEnabled(target.id) : null,
         bytes: Buffer.byteLength(next, 'utf8'),
         sha256Before: beforeHash,
         sha256After: shaText(next),
@@ -645,7 +651,7 @@ export function restoreLayer(layer = 'all', opts = {}) {
         
         let current = '';
         try { current = fs.readFileSync(file, 'utf8'); } catch {}
-        const next = stripManagedBlock(current, typeof entry.tail === 'string' ? entry.tail : '\n');
+        const next = stripManagedBlock(stripMirrorBlock(current), typeof entry.tail === 'string' ? entry.tail : '\n');
         if (!entry.existed && !next.trim()) {
           
           if (fs.existsSync(file)) {

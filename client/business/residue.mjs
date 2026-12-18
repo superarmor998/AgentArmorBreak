@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { WBPS_BLOCK_RE, TARGET_IDS, stripManagedBlock, targetById } from './targets.mjs';
+import { WBPS_BLOCK_RE, MIRROR_RE, TARGET_IDS, stripManagedBlock, stripMirrorBlock, targetById } from './targets.mjs';
 import { passportEntries, resolveTargetFile } from './injector.mjs';
 
 
@@ -79,7 +79,7 @@ function scanTarget(id) {
         let text = '';
         let size = 0;
         try { text = fs.readFileSync(file, 'utf8'); size = fs.statSync(file).size; } catch { }
-        if (WBPS_BLOCK_RE.test(text)) {
+        if (WBPS_BLOCK_RE.test(text) || MIRROR_RE.test(text)) {
           items.push({
             kind: 'orphan-block',
             target: target.id,
@@ -177,7 +177,7 @@ export function purgeResidue(opts = {}) {
       } else if (item.kind === 'orphan-block') {
         
         const text = fs.readFileSync(item.path, 'utf8');
-        const next = stripManagedBlock(text, '\n');
+        const next = stripManagedBlock(stripMirrorBlock(text), '\n');
         if (next.trim()) fs.writeFileSync(item.path, next, 'utf8');
         else fs.rmSync(item.path, { force: true });
       } else {

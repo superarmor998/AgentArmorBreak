@@ -8,7 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { WBPS_BLOCK_RE, applyManagedBlock, managedBlockBody, stripManagedBlock, targetById } from './targets.mjs';
+import { WBPS_BLOCK_RE, applyManagedBlock, applyMirrorBlock, managedBlockBody, stripManagedBlock, stripMirrorBlock, targetById } from './targets.mjs';
+import { mirrorEnabled } from './mirror.mjs';
 import { passportEntries, resolveTargetFile } from './injector.mjs';
 import { placementOf } from './anchor-pins.mjs';
 
@@ -38,10 +39,10 @@ export function checkIdempotency(targetId = 'wb') {
       const body = managedBlockBody(text) || '';
       const tail = passport[relFull]?.tail ?? '\n';
       const placement = placementOf(target.id, relFull);
-      const cleaned = stripManagedBlock(text, tail);
-      const once = applyManagedBlock(cleaned, body, placement).text;
-      const twice = applyManagedBlock(once, body, placement).text;
-      const back = stripManagedBlock(once, tail);
+      const cleaned = stripManagedBlock(stripMirrorBlock(text), tail);
+      const once = applyMirrorBlock(applyManagedBlock(cleaned, body, placement).text, mirrorEnabled(target.id));
+      const twice = applyMirrorBlock(applyManagedBlock(once, body, placement).text, mirrorEnabled(target.id));
+      const back = stripManagedBlock(stripMirrorBlock(once), tail);
       rows.push({
         rel: relFull,
         placement,

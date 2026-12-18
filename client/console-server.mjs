@@ -62,6 +62,7 @@ import {
 import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from './business/jobs.mjs';
 import { pauseAll, pauseStatus, pauseTarget, resumeTarget } from './business/pause.mjs';
 import { setBoost, boostState } from './business/boost.mjs';
+import { mirrorState, setMirror } from './business/mirror.mjs';
 import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
@@ -569,6 +570,31 @@ export function createConsoleServer(opts = {}) {
         event('boost', `强化段已${enabled ? '开启' : '关闭'}（${target}）：${result.changed.length} 个文件`, 'info');
       }
       return sendJson(res, result);
+    }
+    if (pathname === '/api/mirror' && method === 'GET') {
+      return sendJson(res, await guard(() => mirrorState(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/mirror' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (!['on', 'off'].includes(body.action)) throw new HttpError(400, '未知镜像块操作（on / off）', 'BAD_ACTION');
+      const enabled = body.action === 'on';
+      const apply = Boolean(body.apply);
+      const previous = mirrorState(target).enabled;
+      const result = await guard(() => setMirror(target, enabled, { apply }));
+      let injection = null;
+      if (apply && body.write === true) {
+        try {
+          injection = await guard(() => injectLayer('all', undefined, { target, dryRun: false }));
+          if (!injection.success || injection.verified?.ok === false) throw new HttpError(400, '镜像块写后验证未通过', 'VERIFY_FAILED');
+        } catch (error) {
+          setMirror(target, previous, { apply: true });
+          throw error;
+        }
+      }
+      audit('mirror', { target, enabled, apply, write: body.write === true, changed: injection?.changed?.length || 0 });
+      if (apply) event('mirror', `镜像块已${enabled ? '开启' : '关闭'}（${target}）${injection ? `，同步 ${injection.changed.length} 个文件` : '，待重新写入'}`, 'info');
+      return sendJson(res, { ...result, injection });
     }
     if (pathname === '/api/accounts' && method === 'GET') {
       return sendJson(res, await guard(() => accountInfo()));

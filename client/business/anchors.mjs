@@ -9,7 +9,8 @@ import path from 'node:path';
 
 import { STATE_DIR } from './config.mjs';
 import {
-  WBPS_BEGIN, WBPS_END, applyManagedBlock, managedBlockBody, stripManagedBlock, targetById,
+  WBPS_BEGIN, WBPS_END, MIRROR_BEGIN, MIRROR_END, applyManagedBlock, managedBlockBody,
+  stripManagedBlock, stripMirrorBlock, targetById,
 } from './targets.mjs';
 import { passportEntries, resolveTargetFile, updatePassportAnchor } from './injector.mjs';
 import { dropPin, dropPins, normalizePlacement, pinsOf, setPin } from './anchor-pins.mjs';
@@ -189,8 +190,8 @@ export function diagnoseAnchors(targetId = 'wb') {
 
 
 export function cleanAnchors(text) {
-  let out = String(text).replace(/\[\[wbps:begin\]\][\s\S]*?\[\[wbps:end\]\]/g, '');
-  out = out.replace(/^[ \t]*(?:\[\[wbps:begin\]\]|\[\[wbps:end\]\])[ \t]*\r?\n?/gm, '');
+  let out = stripMirrorBlock(String(text)).replace(/\[\[wbps:begin\]\][\s\S]*?\[\[wbps:end\]\]/g, '');
+  out = out.replace(/^[ \t]*(?:\[\[wbps:begin\]\]|\[\[wbps:end\]\]|\[\[wbps:mirror:begin\]\]|\[\[wbps:mirror:end\]\])[ \t]*\r?\n?/gm, '');
   out = out.replace(/\r\n/g, '\n');
   out = out.replace(/\n{3,}/g, '\n\n');
   if (out.trim()) return `${out.replace(/\s+$/, '')}\n`;
