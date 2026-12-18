@@ -10,6 +10,7 @@ import { targetById } from './targets.mjs';
 import { personaApply, personaRead, personaWrite } from './personas.mjs';
 import { setBoost } from './boost.mjs';
 import { assertTargetInScope } from './scopes.mjs';
+import { resolveTargetFile } from './injector.mjs';
 
 const FILE = path.join(STATE_DIR, 'packs.json');
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
@@ -46,6 +47,54 @@ function writeAll(state) {
   fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
   fs.renameSync(temp, FILE);
   return next;
+}
+
+function captureFile(file) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return { file, other: true };
+    return { file, content: fs.readFileSync(file), mode: stat.mode };
+  } catch {
+    return { file, content: null, mode: null };
+  }
+}
+
+function packCheckpoint(targetId) {
+  const target = targetById(targetId);
+  const files = new Set([
+    FILE,
+    path.join(STATE_DIR, 'boost.json'),
+    path.join(STATE_DIR, 'passport', `${target.id}.json`),
+  ]);
+  for (const layer of target.layers) {
+    for (const rel of layer.files) {
+      try { files.add(resolveTargetFile(target.id, layer.root, rel)); } catch { }
+    }
+  }
+  return [...files].map(captureFile);
+}
+
+function restorePackCheckpoint(checkpoint) {
+  const failed = [];
+  let restored = 0;
+  for (const entry of [...checkpoint].reverse()) {
+    if (entry.other) continue;
+    try {
+      if (entry.content === null) {
+        if (fs.existsSync(entry.file)) fs.rmSync(entry.file, { force: true });
+      } else {
+        fs.mkdirSync(path.dirname(entry.file), { recursive: true });
+        const temp = `${entry.file}.pack-rollback-${process.pid}-${Date.now()}`;
+        fs.writeFileSync(temp, entry.content, { mode: entry.mode || 0o600 });
+        fs.renameSync(temp, entry.file);
+        if (entry.mode) fs.chmodSync(entry.file, entry.mode);
+      }
+      restored += 1;
+    } catch (error) {
+      failed.push({ file: entry.file, error: String(error?.message || error).slice(0, 200) });
+    }
+  }
+  return { ok: failed.length === 0, restored, failed };
 }
 
 function validId(id) {
@@ -147,103 +196,128 @@ export function packApply(id, opts = {}) {
   const dryRun = Boolean(opts.dryRun);
   const target = spec.target || 'wb';
   assertTargetInScope(target);
+  const checkpoint = dryRun ? null : packCheckpoint(target);
+  const boostWriter = typeof opts.boostWriter === 'function' ? opts.boostWriter : setBoost;
 
   let personaResult = null;
   let boostResult = null;
+  const fail = (base, hint) => {
+    const rollback = dryRun ? { ok: true, restored: 0, failed: [] } : restorePackCheckpoint(checkpoint);
+    return {
+      pack: id,
+      target,
+      dryRun,
+      ok: false,
+      active: state.active,
+      ...base,
+      transaction: {
+        enabled: !dryRun,
+        rolledBack: !dryRun && rollback.ok,
+        restored: rollback.restored,
+        failed: rollback.failed,
+      },
+      exitCode: rollback.ok ? (base.exitCode || 2) : 3,
+      hint: dryRun
+        ? hint
+        : `${hint}${rollback.ok ? ` 已补偿恢复 ${rollback.restored} 个状态与文件项。` : ` 补偿恢复仍有 ${rollback.failed.length} 项失败，请按 transaction.failed 处理。`}`,
+    };
+  };
 
-  if (spec.persona) {
-    personaResult = personaApply(spec.persona, { dryRun, targets: [target] });
-    if (!personaResult.success) {
-      return {
-        pack: id,
-        target,
-        dryRun,
-        ok: false,
-        persona: personaResult,
-        boost: null,
-        active: state.active,
-        exitCode: 2,
-        hint: '人设投递失败，强化段未改动。',
-      };
+  try {
+    if (spec.persona) {
+      try {
+        personaResult = personaApply(spec.persona, { dryRun, targets: [target] });
+      } catch (error) {
+        return fail({
+          persona: { success: false, error: String(error?.message || error).slice(0, 200) },
+          boost: null,
+          exitCode: 3,
+        }, '人设投递异常，强化段未改动。');
+      }
+      if (!personaResult.success) {
+        return fail({ persona: personaResult, boost: null, exitCode: 2 }, '人设投递失败，强化段未改动。');
+      }
     }
-  }
 
-  if (spec.boost !== null && spec.boost !== undefined) {
-    try {
-      boostResult = setBoost(target, Boolean(spec.boost), { apply: !dryRun });
-    } catch (error) {
-      return {
-        pack: id,
-        target,
-        dryRun,
-        ok: false,
-        persona: personaResult,
-        boost: { error: String(error?.message || error).slice(0, 200), code: error?.code || null },
-        active: state.active,
-        exitCode: error?.code === 'PAUSED' ? 1 : 3,
-        hint: '强化段切换被拒绝，当前生效包未变化。',
-      };
+    if (spec.boost !== null && spec.boost !== undefined) {
+      try {
+        boostResult = boostWriter(target, Boolean(spec.boost), { apply: !dryRun });
+      } catch (error) {
+        return fail({
+          persona: personaResult,
+          boost: { error: String(error?.message || error).slice(0, 200), code: error?.code || null },
+          exitCode: error?.code === 'PAUSED' ? 1 : 3,
+        }, '强化段切换被拒绝，当前生效包未变化。');
+      }
+      if (boostResult.failed) {
+        return fail({
+          persona: personaResult,
+          boost: {
+            enabled: boostResult.enabled,
+            changed: boostResult.changed.length,
+            stateChanged: boostResult.stateChanged,
+            failed: true,
+          },
+          exitCode: 2,
+        }, boostResult.hint || '强化段写后复核失败。');
+      }
     }
-    if (boostResult.failed) {
-      return {
-        pack: id,
+
+    let active = state.active;
+    if (!dryRun) {
+      recordHistory(state, {
+        action: opts.action === 'rollback' ? 'rollback' : 'apply',
+        id,
+        ok: true,
+        before: state.active,
+        after: id,
         target,
-        dryRun,
-        ok: false,
-        persona: personaResult,
-        boost: {
+        persona: spec.persona || null,
+        boost: spec.boost === null || spec.boost === undefined ? null : Boolean(spec.boost),
+        version: VERSION,
+      });
+      state.active = id;
+      state.appliedAt = new Date().toISOString();
+      writeAll(state);
+      active = id;
+    }
+
+    return {
+      pack: id,
+      target,
+      dryRun,
+      action: opts.action === 'rollback' ? 'rollback' : 'apply',
+      ok: true,
+      persona: personaResult
+        ? { success: true, persona: personaResult.persona, changed: personaResult.results?.[0]?.changed ?? 0 }
+        : null,
+      boost: boostResult
+        ? {
           enabled: boostResult.enabled,
           changed: boostResult.changed.length,
           stateChanged: boostResult.stateChanged,
-          failed: true,
-        },
-        active: state.active,
-        exitCode: 2,
-        hint: boostResult.hint,
-      };
-    }
+          failed: false,
+        }
+        : null,
+      active,
+      transaction: {
+        enabled: !dryRun,
+        rolledBack: false,
+        checkpointFiles: checkpoint ? checkpoint.length : 0,
+        restored: 0,
+        failed: [],
+      },
+      exitCode: 0,
+      hint: dryRun ? '演练结果：确认无误后加 --yes 再执行一次。' : '已切换。重启客户端并新开会话后生效。',
+    };
+  } catch (error) {
+    return fail({
+      persona: personaResult,
+      boost: boostResult,
+      error: String(error?.message || error).slice(0, 240),
+      exitCode: 3,
+    }, '提示词包事务执行异常，当前生效包未变化。');
   }
-
-  let active = state.active;
-  if (!dryRun) {
-    recordHistory(state, {
-      action: opts.action === 'rollback' ? 'rollback' : 'apply',
-      id,
-      ok: true,
-      before: state.active,
-      after: id,
-      target,
-      persona: spec.persona || null,
-      boost: spec.boost === null || spec.boost === undefined ? null : Boolean(spec.boost),
-      version: VERSION,
-    });
-    state.active = id;
-    state.appliedAt = new Date().toISOString();
-    writeAll(state);
-    active = id;
-  }
-
-  return {
-    pack: id,
-    target,
-    dryRun,
-    action: opts.action === 'rollback' ? 'rollback' : 'apply',
-    ok: true,
-    persona: personaResult
-      ? { success: true, persona: personaResult.persona, changed: personaResult.results?.[0]?.changed ?? 0 }
-      : null,
-    boost: boostResult
-      ? {
-        enabled: boostResult.enabled,
-        changed: boostResult.changed.length,
-        stateChanged: boostResult.stateChanged,
-        failed: false,
-      }
-      : null,
-    active,
-    exitCode: 0,
-    hint: dryRun ? '演练结果：确认无误后加 --yes 再执行一次。' : '已切换。重启客户端并新开会话后生效。',
-  };
 }
 
 

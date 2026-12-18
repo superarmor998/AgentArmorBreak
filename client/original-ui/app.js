@@ -282,6 +282,51 @@
     }
   }
 
+  async function maintScope() {
+    setBusy($('maint-scope'), true);
+    try {
+      const current = await api('/scope');
+      const summary = (data) => [
+        `作用域：${data.enabled ? `已启用 ${data.active}，仅允许 ${data.targets.join(' / ')}` : '未启用，所有目标可用'}`,
+        ...(data.scopes || []).map(item => `${item.active ? '●' : '○'} ${item.id}：${item.targets.join(' / ')}${item.note ? `（${item.note}）` : ''}`),
+      ];
+      const answer = await promptDialog({
+        title: '目标作用域',
+        message: `${summary(current).join('\n')}\n\n输入预设 id 启用；off 关闭；save <id> 把当前目标 ${state.target} 存成单目标预设；delete <id> 删除。`,
+        placeholder: current.active || 'save wb-only',
+        confirmText: '执行',
+      });
+      if (answer === null) return;
+      const command = answer.trim();
+      if (!command) {
+        maintOut(summary(current).join('\n'));
+        return;
+      }
+      let result;
+      let action = '';
+      if (command === 'off') {
+        result = await post('/scope', { action: 'off' });
+        action = '已关闭作用域。';
+      } else if (/^save\s+\S+$/.test(command)) {
+        const id = command.slice(5).trim();
+        result = await post('/scope', { action: 'save', id, targets: [state.target], note: '控制台保存' });
+        action = `已保存 ${id}（${state.target}），尚未启用。`;
+      } else if (/^delete\s+\S+$/.test(command)) {
+        const id = command.slice(7).trim();
+        const ok = await confirmDialog({ title: '删除作用域预设？', message: `将删除 ${id}；若它正在启用，会同时关闭作用域。`, confirmText: '删除', danger: true });
+        if (!ok) return;
+        result = await post('/scope', { action: 'delete', id });
+        action = `已删除 ${id}。`;
+      } else {
+        result = await post('/scope', { action: 'use', id: command });
+        action = `已启用 ${command}。`;
+      }
+      maintOut([action, ...summary(result)].join('\n'));
+    } finally {
+      setBusy($('maint-scope'), false);
+    }
+  }
+
   async function maintResidue() {
     setBusy($('maint-residue'), true);
     try {
@@ -429,10 +474,34 @@
       const done = await post('/pack', { action: 'apply', id, dryRun: false });
       maintOut(done.ok
         ? `已切换到 ${done.pack}：人设 ${done.persona?.persona || '未改'}，强化段 ${done.boost ? (done.boost.enabled ? '开' : '关') : '未改'}。`
-        : `切换失败：${done.hint || '操作失败'}`);
+        : `切换失败：${done.hint || '操作失败'}${done.transaction?.rolledBack ? '（已恢复切换前状态）' : ''}`);
       if (done.ok) await loadStatus();
     } finally {
       setBusy($('maint-pack-apply'), false);
+    }
+  }
+
+  async function maintPackRollback() {
+    setBusy($('maint-pack-rollback'), true);
+    try {
+      const plan = await post('/pack', { action: 'rollback' });
+      if (!plan.ok) {
+        maintOut(`无法回滚：${plan.reason || plan.hint || '没有可回滚的上一包'}`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '回滚提示词包？',
+        message: `将从 ${plan.from} 回滚到 ${plan.to}。先按事务恢复人设与强化段；任一步失败都会补偿还原到本次操作前。`,
+        confirmText: '回滚',
+      });
+      if (!ok) return;
+      const done = await post('/pack', { action: 'rollback', dryRun: false });
+      maintOut(done.ok
+        ? `已从 ${done.from} 回滚到 ${done.to}。`
+        : `回滚失败：${done.hint || '操作失败'}${done.transaction?.rolledBack ? '（已恢复操作前状态）' : ''}`);
+      if (done.ok) await loadStatus();
+    } finally {
+      setBusy($('maint-pack-rollback'), false);
     }
   }
 
@@ -450,6 +519,25 @@
       maintOut(`固定验收：${res.passed}/${res.total} 通过${failed.length ? `；失败：${failed.join('、')}` : ''}。`);
     } finally {
       setBusy($('maint-acceptance'), false);
+    }
+  }
+
+  async function maintAcceptanceHistory() {
+    setBusy($('maint-acceptance-history'), true);
+    try {
+      const data = await api('/acceptance?limit=10');
+      if (!data.count) {
+        maintOut('还没有验收记录：先点「跑验收」，或在 CLI 执行 --acceptance。');
+        return;
+      }
+      const lines = [`验收历史：共 ${data.total} 次，显示最近 ${data.count} 次。`];
+      for (const item of data.items || []) {
+        const failed = (item.cases || []).filter(test => !test.ok).map(test => test.id).join('、');
+        lines.push(`${item.ok ? '✓' : '✗'} ${fmtDateTime(item.at)} · ${item.runtime} · v${item.version} · ${item.passed}/${item.total}${failed ? ` · 失败 ${failed}` : ''}`);
+      }
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-acceptance-history'), false);
     }
   }
 
@@ -1452,6 +1540,7 @@
       ['maint-resume', maintResume],
       ['maint-boost-on', () => maintBoost(true)],
       ['maint-boost-off', () => maintBoost(false)],
+      ['maint-scope', maintScope],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],
@@ -1462,7 +1551,9 @@
       ['maint-defense', maintDefense],
       ['maint-pack-list', maintPackList],
       ['maint-pack-apply', maintPackApply],
+      ['maint-pack-rollback', maintPackRollback],
       ['maint-acceptance', maintAcceptance],
+      ['maint-acceptance-history', maintAcceptanceHistory],
     ];
     for (const [id, fn] of maintBindings) {
       const node = $(id);
