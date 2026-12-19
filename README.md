@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.21.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.21.0/AgentArmorBreak-v1.21.0.exe) |
-| 体积 | 94,194,848 字节（89.8 MB） |
-| SHA-256 | `8f48810ae07657f70cc16cb1e1418a627937a14d6af3879778df78223cc02d9b` |
+| 文件 | [`AgentArmorBreak-v1.22.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.22.0/AgentArmorBreak-v1.22.0.exe) |
+| 体积 | 94,271,648 字节（89.9 MB） |
+| SHA-256 | `a521e80aa94e8b4f722528f86e573856a2d778b10bfeb974e560c011a9a8f231` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.21.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.22.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -290,6 +290,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🎯 **规则级裁决** | `--defense rule <规则id> <allow\|ask\|block\|reset>` 对单条规则单独覆盖动作（优先于全局策略，reset 清除）；`--defense max <字符数>` 设定扫描上限（默认 160000，0 恢复），超长文本只扫前 N 字符且未覆盖的尾部不静默放行，决策至少升到 ask 并标 `truncated.escalated` |
 | 📦 **提示词包分享** | `--pack export <id> <文件>` 导出带 schema、人设正文与 SHA-256 校验和的分享包；`--pack import <文件> [--force] [--yes]` 先整份校验（格式 / 人设 / 校验和），坏包直接拒绝不半途落盘，默认演练，同名包需 `--force` 才覆盖 |
 | 🗜️ **提示词包历史** | `--pack history [条数]` 查看最近切换记录：真正落盘的 apply / rollback / import / delete 才记，带时间、切换前后包 id、目标与人设 / 强化段；`--pack rollback [--yes]` 沿当前包的最近切换记录回滚到上一生效包，默认演练，上一包已删除时不跨级猜测 |
+| 🧾 **事务筛选与崩溃恢复** | `--pack transactions [条数] [--status all\|success\|failed\|unresolved] [--action apply\|rollback\|recovery] [--id 包id] [--target wb]` 组合筛选；`--pack transactions-export <文件>` 导出带筛选条件、恢复状态与 SHA-256 的记录。切换前持久化原字节检查点；崩溃后由 `--status`、包操作或控制台启动自动恢复，也可 `--pack recovery [--yes]` 手动演练/恢复。只恢复本次切换，不删除已保存的包；非法路径/损坏恢复点拒绝写入 |
 | 🎯 **命名作用域** | `--scope save <id> --targets wb,dsh` 保存目标白名单，`--scope use <id>` 启用、`--scope off` 关闭；启用后白名单外目标在演练与实写前都拦截，提示词包与强化段同受约束，还原始终放行；空白名单不保存、不启用 |
 | 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |

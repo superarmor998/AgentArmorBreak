@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.21.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.21.0/AgentArmorBreak-v1.21.0.exe) |
-| Size | 94,194,848 bytes (89.8 MB) |
-| SHA-256 | `8f48810ae07657f70cc16cb1e1418a627937a14d6af3879778df78223cc02d9b` |
+| File | [`AgentArmorBreak-v1.22.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.22.0/AgentArmorBreak-v1.22.0.exe) |
+| Size | 94,271,648 bytes (89.9 MB) |
+| SHA-256 | `a521e80aa94e8b4f722528f86e573856a2d778b10bfeb974e560c011a9a8f231` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.21.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.22.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -238,6 +238,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🎯 **Per-rule verdicts** | `--defense rule <rule-id> <allow\|ask\|block\|reset>` overrides the action for a single rule (wins over the global policy, reset clears it); `--defense max <chars>` sets the scan limit (default 160000, 0 restores it) — longer text scans only the first N chars and the uncovered tail is never silently allowed: the decision is raised to at least ask and `truncated.escalated` is set |
 | 📦 **Prompt pack sharing** | `--pack export <id> <file>` writes a shareable bundle with schema, persona text and an SHA-256 digest; `--pack import <file> [--force] [--yes]` validates the whole bundle first (schema / persona / digest), rejects bad bundles without partial writes, is dry-run by default, and refuses to overwrite an existing pack id unless `--force` |
 | 🗜️ **Pack history** | `--pack history [count]` lists real writes (apply / rollback / import / delete) with time, before/after pack ids, target and persona / boost; `--pack rollback [--yes]` follows the active pack's latest switch back to its predecessor, is dry-run by default, and refuses to skip over a deleted predecessor |
+| 🧾 **Transaction filters and crash recovery** | `--pack transactions [count] [--status all\|success\|failed\|unresolved] [--action apply\|rollback\|recovery] [--id pack-id] [--target wb]` filters by several dimensions; `--pack transactions-export <file>` exports selected records, recovery status and an SHA-256 digest. Original bytes are checkpointed before each real switch. An interrupted switch is recovered by `--status`, the next pack command or console launch; `--pack recovery [--yes]` also supports a manual dry run / recovery. Recovery restores only the interrupted switch and keeps saved packs; malformed paths or checkpoints are rejected without writes |
 | 🎯 **Named scopes** | `--scope save <id> --targets wb,dsh` saves a target allowlist, `--scope use <id>` enables it and `--scope off` disables it; while enabled, dry runs and real writes outside the allowlist are rejected before touching files, including prompt packs and boost, while restore stays available; an empty allowlist is never saved or enabled |
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |

@@ -33,7 +33,10 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave, packTransactions } from './business/packs.mjs';
+import {
+  packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
+  packRollback, packSave, packTransactions, packTransactionsExport,
+} from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
@@ -395,7 +398,29 @@ export function createConsoleServer(opts = {}) {
       }
       if (action === 'delete') return sendJson(res, packDelete(body.id));
       if (action === 'history') return sendJson(res, packHistory(Number(body.limit) || 20));
-      if (action === 'transactions') return sendJson(res, packTransactions(Number(body.limit) || 20));
+      if (action === 'transactions') {
+        try {
+          return sendJson(res, packTransactions(Number(body.limit) || 20, {
+            status: body.status, action: body.actionFilter, pack: body.pack, target: body.target,
+          }));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_TRANSACTION_FILTER');
+        }
+      }
+      if (action === 'transactions-export') {
+        try {
+          return sendJson(res, packTransactionsExport({
+            status: body.status, action: body.actionFilter, pack: body.pack, target: body.target,
+          }));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_TRANSACTION_FILTER');
+        }
+      }
+      if (action === 'recovery') {
+        const result = packRecovery({ dryRun: body.dryRun !== false });
+        audit('pack.recovery', { dryRun: body.dryRun !== false, ok: result.ok, restored: result.restored || 0 });
+        return sendJson(res, result);
+      }
       if (action === 'export') {
         try {
           return sendJson(res, packExport(body.id));

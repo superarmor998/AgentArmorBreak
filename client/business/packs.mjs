@@ -18,7 +18,12 @@ const NOTE_MAX = 200;
 const HISTORY_MAX = 30;
 const TRANSACTION_FILE = path.join(STATE_DIR, 'pack-transactions.json');
 const TRANSACTION_MAX = 30;
+const RECOVERY_FILE = path.join(STATE_DIR, 'pack-recovery.json');
+const RECOVERY_ARCHIVE_FILE = path.join(STATE_DIR, 'pack-recovery.completed.json');
+const RECOVERY_SCHEMA = 'saw-pack-recovery/1';
+const RECOVERY_MAX_BYTES = 32 * 1024 * 1024;
 export const PACK_SCHEMA = 'saw-pack/1';
+export const PACK_TRANSACTION_SCHEMA = 'saw-pack-transactions/1';
 
 function readAll() {
   try {
@@ -61,7 +66,7 @@ function captureFile(file) {
   }
 }
 
-function packCheckpoint(targetId) {
+function packCheckpointFiles(targetId) {
   const target = targetById(targetId);
   const files = new Set([
     FILE,
@@ -73,7 +78,23 @@ function packCheckpoint(targetId) {
       try { files.add(resolveTargetFile(target.id, layer.root, rel)); } catch { }
     }
   }
-  return [...files].map(captureFile);
+  return [...files].sort();
+}
+
+function packCheckpoint(targetId) {
+  return packCheckpointFiles(targetId).map(captureFile);
+}
+
+function atomicWriteFile(file, content, mode = 0o600) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  try {
+    fs.writeFileSync(temp, content, { mode });
+    fs.rmSync(file, { force: true });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
 }
 
 function restorePackCheckpoint(checkpoint) {
@@ -85,10 +106,7 @@ function restorePackCheckpoint(checkpoint) {
       if (entry.content === null) {
         if (fs.existsSync(entry.file)) fs.rmSync(entry.file, { force: true });
       } else {
-        fs.mkdirSync(path.dirname(entry.file), { recursive: true });
-        const temp = `${entry.file}.pack-rollback-${process.pid}-${Date.now()}`;
-        fs.writeFileSync(temp, entry.content, { mode: entry.mode || 0o600 });
-        fs.renameSync(temp, entry.file);
+        atomicWriteFile(entry.file, entry.content, entry.mode || 0o600);
         if (entry.mode) fs.chmodSync(entry.file, entry.mode);
       }
       restored += 1;
@@ -97,6 +115,165 @@ function restorePackCheckpoint(checkpoint) {
     }
   }
   return { ok: failed.length === 0, restored, failed };
+}
+
+function readRecoveryDocument() {
+  try {
+    const doc = JSON.parse(fs.readFileSync(RECOVERY_FILE, 'utf8'));
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('恢复点顶层必须是对象');
+    return { doc, error: null };
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { doc: null, error: null };
+    return { doc: null, error: String(error?.message || error).slice(0, 240) };
+  }
+}
+
+function recoverySummary(doc, error = null) {
+  return {
+    pending: Boolean(doc || error),
+    id: doc?.id || null,
+    pack: doc?.pack || null,
+    target: doc?.target || null,
+    before: doc?.before || null,
+    createdAt: doc?.createdAt || null,
+    checkpointFiles: Array.isArray(doc?.entries) ? doc.entries.length : 0,
+    attempts: Number(doc?.attempts) || 0,
+    error,
+    file: RECOVERY_FILE,
+  };
+}
+
+function writeRecoveryDocument(doc) {
+  atomicWriteFile(RECOVERY_FILE, `${JSON.stringify(doc, null, 2)}\n`, 0o600);
+  try { fs.chmodSync(RECOVERY_FILE, 0o600); } catch { }
+}
+
+function createRecovery(checkpoint, meta) {
+  let bytes = 0;
+  const entries = checkpoint.map(entry => {
+    const content = entry.content === null || entry.content === undefined ? null : Buffer.from(entry.content).toString('base64');
+    bytes += content ? Buffer.byteLength(content, 'utf8') : 0;
+    if (bytes > RECOVERY_MAX_BYTES) throw new Error('提示词包检查点超过 32 MB，拒绝开始事务');
+    return { file: entry.file, content, mode: entry.mode || null, other: entry.other === true };
+  });
+  const doc = {
+    schema: RECOVERY_SCHEMA,
+    id: `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`,
+    createdAt: new Date().toISOString(),
+    pack: meta.pack,
+    target: meta.target,
+    before: meta.before,
+    action: meta.action,
+    version: VERSION,
+    attempts: 0,
+    entries,
+  };
+  writeRecoveryDocument(doc);
+  return doc;
+}
+
+function decodeRecovery(doc) {
+  if (doc.schema !== RECOVERY_SCHEMA) throw new Error(`不支持的恢复点格式：${String(doc.schema)}`);
+  const target = targetById(doc.target).id;
+  if (!Array.isArray(doc.entries)) throw new Error('恢复点缺少 entries');
+  const expected = packCheckpointFiles(target);
+  const expectedSet = new Set(expected);
+  if (doc.entries.length !== expected.length) throw new Error('恢复点文件数与当前目标布局不一致');
+  const seen = new Set();
+  let bytes = 0;
+  const checkpoint = doc.entries.map(entry => {
+    if (!entry || typeof entry.file !== 'string' || !path.isAbsolute(entry.file) || !expectedSet.has(entry.file) || seen.has(entry.file)) {
+      throw new Error('恢复点包含未知、重复或相对路径');
+    }
+    seen.add(entry.file);
+    if (entry.content !== null && typeof entry.content !== 'string') throw new Error('恢复点内容字段损坏');
+    let content = null;
+    if (entry.content !== null) {
+      if (entry.content.length % 4 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(entry.content)) throw new Error('恢复点 base64 内容损坏');
+      content = Buffer.from(entry.content, 'base64');
+      if (content.toString('base64') !== entry.content) throw new Error('恢复点 base64 编码不规范');
+      bytes += content.length;
+      if (bytes > RECOVERY_MAX_BYTES) throw new Error('恢复点超过 32 MB');
+    }
+    return { file: entry.file, content, mode: Number.isInteger(entry.mode) ? entry.mode : null, other: entry.other === true };
+  });
+  return checkpoint;
+}
+
+function clearRecovery(id) {
+  const current = readRecoveryDocument();
+  if (current.doc && current.doc.id !== id) throw new Error('恢复点已被其他事务替换，拒绝清除');
+  if (!fs.existsSync(RECOVERY_FILE)) return;
+  atomicWriteFile(RECOVERY_ARCHIVE_FILE, JSON.stringify({
+    id,
+    completedAt: new Date().toISOString(),
+    version: VERSION,
+  }, null, 2) + '\n');
+  fs.renameSync(RECOVERY_FILE, `${RECOVERY_ARCHIVE_FILE}.checkpoint`);
+}
+
+export function packRecovery(opts = {}) {
+  const dryRun = opts.dryRun !== false;
+  const { doc, error } = readRecoveryDocument();
+  if (error) return { ...recoverySummary(null, error), ok: false, dryRun, exitCode: 2, hint: '恢复点无法解析，未改动任何文件。' };
+  if (!doc) return { ...recoverySummary(null), ok: true, dryRun, restored: 0, failed: [], exitCode: 0 };
+  let checkpoint;
+  try {
+    checkpoint = decodeRecovery(doc);
+  } catch (decodeError) {
+    const message = String(decodeError?.message || decodeError).slice(0, 240);
+    return { ...recoverySummary(doc, message), ok: false, dryRun, restored: 0, failed: [], exitCode: 2, hint: '恢复点校验失败，未改动任何文件。' };
+  }
+  if (dryRun) {
+    return { ...recoverySummary(doc), ok: true, dryRun: true, restored: 0, failed: [], exitCode: 0, hint: '发现未完成事务；确认后加 --yes 恢复到事务前检查点。' };
+  }
+  const rollback = restorePackCheckpoint(checkpoint);
+  let cleared = false;
+  let clearError = null;
+  if (rollback.ok) {
+    try { clearRecovery(doc.id); cleared = true; } catch (removeError) { clearError = String(removeError?.message || removeError).slice(0, 200); }
+  }
+  const failed = clearError ? [...rollback.failed, { file: RECOVERY_FILE, error: clearError }] : rollback.failed;
+  const ok = rollback.ok && cleared;
+  if (!ok) {
+    try {
+      writeRecoveryDocument({
+        ...doc,
+        attempts: (Number(doc.attempts) || 0) + 1,
+        lastAttemptAt: new Date().toISOString(),
+        lastError: clearError || rollback.failed.map(item => item.error).join('; ').slice(0, 240),
+      });
+    } catch { }
+  }
+  const journal = saveTransaction({
+    action: 'recovery',
+    pack: doc.pack,
+    target: doc.target,
+    ok,
+    exitCode: ok ? 0 : 3,
+    before: doc.before,
+    after: doc.before,
+    stage: 'recovery',
+    error: ok ? null : (clearError || '检查点恢复仍有失败项'),
+    checkpointFiles: checkpoint.length,
+    rolledBack: rollback.ok,
+    restored: rollback.restored,
+    failed,
+    version: VERSION,
+  });
+  return {
+    ...recoverySummary(doc, ok ? null : (clearError || '恢复未完成')),
+    pending: !ok,
+    ok,
+    dryRun: false,
+    recovered: ok,
+    cleared,
+    restored: rollback.restored,
+    failed,
+    journal,
+    exitCode: ok ? 0 : 3,
+    hint: ok ? `已恢复 ${rollback.restored} 个状态与文件项，并归档恢复点。` : `仍有 ${failed.length} 项失败；恢复点保留，可修复后重试。`,
+  };
 }
 
 function validId(id) {
@@ -179,26 +356,80 @@ function saveTransaction(entry) {
   try {
     const items = [{ id, at: new Date().toISOString(), ...entry }, ...readTransactions()].slice(0, TRANSACTION_MAX);
     const temp = `${TRANSACTION_FILE}.tmp-${process.pid}-${Date.now()}`;
-    fs.writeFileSync(temp, `${JSON.stringify({ items }, null, 2)}\n`, 'utf8');
-    fs.renameSync(temp, TRANSACTION_FILE);
+    atomicWriteFile(TRANSACTION_FILE, `${JSON.stringify({ items }, null, 2)}\n`);
     return { saved: true, id };
   } catch (error) {
     return { saved: false, id, error: String(error?.message || error).slice(0, 200) };
   }
 }
 
-export function packTransactions(limit = 20) {
+function transactionFilters(filters = {}) {
+  const status = String(filters.status || 'all').toLowerCase();
+  if (!['all', 'success', 'failed', 'unresolved'].includes(status)) {
+    throw new Error('事务筛选 status 只接受 all / success / failed / unresolved');
+  }
+  const action = String(filters.action || '').trim();
+  if (action && !['apply', 'rollback', 'recovery'].includes(action)) {
+    throw new Error('事务筛选 action 只接受 apply / rollback / recovery');
+  }
+  return {
+    status,
+    action: action || null,
+    pack: String(filters.pack || '').trim() || null,
+    target: String(filters.target || '').trim() || null,
+  };
+}
+
+function filterTransactions(all, filters = {}) {
+  const normalized = transactionFilters(filters);
+  const items = all.filter(item => {
+    if (normalized.status === 'success' && item.ok !== true) return false;
+    if (normalized.status === 'failed' && item.ok === true) return false;
+    if (normalized.status === 'unresolved' && !(!item.ok && Array.isArray(item.failed) && item.failed.length)) return false;
+    if (normalized.action && item.action !== normalized.action) return false;
+    if (normalized.pack && item.pack !== normalized.pack) return false;
+    if (normalized.target && item.target !== normalized.target) return false;
+    return true;
+  });
+  return { items, filters: normalized };
+}
+
+export function packTransactions(limit = 20, filters = {}) {
+  if (limit && typeof limit === 'object') {
+    filters = limit;
+    limit = Number(filters.limit) || 20;
+  }
   const all = readTransactions();
   const max = Math.max(1, Math.min(Number(limit) || 20, TRANSACTION_MAX));
-  const items = all.slice(0, max);
+  const selected = filterTransactions(all, filters);
+  const items = selected.items.slice(0, max);
+  const recovery = packRecovery({ dryRun: true });
   return {
     count: items.length,
+    matched: selected.items.length,
     total: all.length,
     failed: all.filter(item => !item.ok).length,
     compensated: all.filter(item => !item.ok && item.rolledBack).length,
     unresolved: all.filter(item => !item.ok && item.failed?.length).length,
+    filters: selected.filters,
+    recovery,
     items,
     file: TRANSACTION_FILE,
+  };
+}
+
+export function packTransactionsExport(filters = {}) {
+  const selected = filterTransactions(readTransactions(), filters);
+  const recovery = packRecovery({ dryRun: true });
+  const payload = { filters: selected.filters, recovery, items: selected.items };
+  return {
+    schema: PACK_TRANSACTION_SCHEMA,
+    product: 'AgentArmorBreak',
+    version: VERSION,
+    exportedAt: new Date().toISOString(),
+    count: selected.items.length,
+    ...payload,
+    sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex'),
   };
 }
 
@@ -235,13 +466,59 @@ export function packApply(id, opts = {}) {
   const dryRun = Boolean(opts.dryRun);
   const target = spec.target || 'wb';
   assertTargetInScope(target);
-  const checkpoint = dryRun ? null : packCheckpoint(target);
+    let checkpoint = null;
+  let recovery = null;
+  if (!dryRun) {
+    const pending = packRecovery({ dryRun: true });
+    if (pending.pending) {
+      return {
+        pack: id,
+        target,
+        dryRun: false,
+        ok: false,
+        active: state.active,
+        recovery: pending,
+        exitCode: 3,
+        hint: `存在未完成事务恢复点 ${pending.id || ''}，先执行 --pack recovery --yes；本次未写入。`,
+      };
+    }
+    try {
+      checkpoint = packCheckpoint(target);
+      recovery = createRecovery(checkpoint, {
+        pack: id,
+        target,
+        before: state.active,
+        action: opts.action === 'rollback' ? 'rollback' : 'apply',
+      });
+      if (typeof opts.recoveryTestHook === 'function') opts.recoveryTestHook();
+    } catch (error) {
+      return {
+        pack: id,
+        target,
+        dryRun: false,
+        ok: false,
+        active: state.active,
+        recovery: packRecovery({ dryRun: true }),
+        exitCode: 3,
+        error: String(error?.message || error).slice(0, 240),
+        hint: '持久化检查点创建失败，事务未开始，目标文件未改动。',
+      };
+    }
+  }
   const boostWriter = typeof opts.boostWriter === 'function' ? opts.boostWriter : setBoost;
 
   let personaResult = null;
   let boostResult = null;
   const fail = (base, hint) => {
     const rollback = dryRun ? { ok: true, restored: 0, failed: [] } : restorePackCheckpoint(checkpoint);
+    if (!dryRun && rollback.ok) {
+      try {
+        clearRecovery(recovery.id);
+      } catch (error) {
+        rollback.ok = false;
+        rollback.failed.push({ file: RECOVERY_FILE, error: String(error?.message || error).slice(0, 200) });
+      }
+    }
     const errorText = String(
       base.error || base.boost?.error || base.persona?.error
       || (base.boost?.failed ? '强化段写后复核失败' : '')
@@ -272,6 +549,7 @@ export function packApply(id, opts = {}) {
       ...base,
       transaction: {
         enabled: !dryRun,
+        recoveryId: recovery?.id || null,
         rolledBack: !dryRun && rollback.ok,
         checkpointFiles: checkpoint ? checkpoint.length : 0,
         restored: rollback.restored,
@@ -326,6 +604,7 @@ export function packApply(id, opts = {}) {
     }
 
     const beforeActive = state.active;
+    const beforeAppliedAt = state.appliedAt;
     let active = beforeActive;
     if (!dryRun) {
       recordHistory(state, {
@@ -343,6 +622,23 @@ export function packApply(id, opts = {}) {
       state.appliedAt = new Date().toISOString();
       writeAll(state);
       active = id;
+    }
+
+    if (typeof opts.recoveryTestHook === 'function') opts.recoveryTestHook();
+
+    if (!dryRun) {
+      try {
+        clearRecovery(recovery.id);
+      } catch (error) {
+        state.active = beforeActive;
+        state.appliedAt = beforeAppliedAt;
+        return fail({
+          persona: personaResult,
+          boost: boostResult,
+          error: `恢复点清除失败：${String(error?.message || error).slice(0, 180)}`,
+          exitCode: 3,
+        }, '事务提交后恢复点未能清除，已尝试撤回本次提交。');
+      }
     }
 
     const journal = dryRun ? { saved: false, reason: 'dry-run' } : saveTransaction({
@@ -382,6 +678,7 @@ export function packApply(id, opts = {}) {
       active,
       transaction: {
         enabled: !dryRun,
+        recoveryId: recovery?.id || null,
         rolledBack: false,
         checkpointFiles: checkpoint ? checkpoint.length : 0,
         restored: 0,

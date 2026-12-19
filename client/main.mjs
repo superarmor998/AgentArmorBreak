@@ -33,7 +33,10 @@ import {
   personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
   personaTargets, personaWrite,
 } from './business/personas.mjs';
-import { packApply, packDelete, packExport, packHistory, packImport, packList, packRollback, packSave, packTransactions } from './business/packs.mjs';
+import {
+  packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
+  packRollback, packSave, packTransactions, packTransactionsExport,
+} from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
@@ -142,6 +145,14 @@ export async function bootstrap(opts = {}) {
     rebind: opts.rebind,
     builtin: BUILTIN_MANIFEST,
   });
+  const recovery = packRecovery({ dryRun: true });
+  if (recovery.pending) {
+    logLine(`发现未完成提示词包事务 ${recovery.id || '损坏恢复点'}，先尝试检查点恢复`);
+    const restored = packRecovery({ dryRun: false });
+    logLine(restored.ok
+      ? `提示词包事务恢复完成 ${restored.restored} 项`
+      : `提示词包事务恢复未完成：${restored.hint || '请查看事务记录'}`);
+  }
 
   if (!gate.allowed) {
     return die(gate.abort?.reason || '启动中止', gate.abort?.detail || '');
@@ -321,6 +332,7 @@ if (isEntry) {
       process.exit(1);
     });
   } else if (argv.includes('--status')) {
+    const recovery = packRecovery({ dryRun: false });
     const st = localStatus();
     const g = guard.guardStatus();
     console.log(JSON.stringify({
@@ -750,6 +762,13 @@ if (isEntry) {
       process.exit(err?.code === 'PAUSED' ? 1 : (err?.code === 'OUT_OF_SCOPE' ? 2 : 3));
     }
   } else if (argv[0] === '--pack') {
+    if (!(argv[1] === 'recovery' && argv.includes('--yes'))) {
+      const recovery = packRecovery({ dryRun: false });
+      if (!recovery.ok) {
+        console.log(JSON.stringify({ ok: false, recovery, exitCode: 3 }, null, 2));
+        process.exit(3);
+      }
+    }
     
     const sub = argv[1] || 'list';
     try {
@@ -818,10 +837,34 @@ if (isEntry) {
       }
       if (sub === 'transactions') {
         const limit = Number(argv[2]) || 20;
-        console.log(JSON.stringify(packTransactions(limit), null, 2));
+        const value = (flag) => {
+          const index = argv.indexOf(flag);
+          return index >= 0 ? argv[index + 1] : '';
+        };
+        const filters = { status: value('--status'), action: value('--action'), pack: value('--id'), target: value('--target') };
+        console.log(JSON.stringify(packTransactions(limit, filters), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions）`);
+      if (sub === 'transactions-export') {
+        const file = argv[2];
+        if (!file) throw new Error('用法：--pack transactions-export <文件> [--status all|success|failed|unresolved] [--action apply|rollback|recovery] [--id 包id] [--target wb]');
+        const value = (flag) => {
+          const index = argv.indexOf(flag);
+          return index >= 0 ? argv[index + 1] : '';
+        };
+        const bundle = packTransactionsExport({ status: value('--status'), action: value('--action'), pack: value('--id'), target: value('--target') });
+        const target = path.resolve(file);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+        console.log(JSON.stringify({ ok: true, file: target, count: bundle.count, sha256: bundle.sha256 }, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'recovery') {
+        const result = packRecovery({ dryRun: !argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);

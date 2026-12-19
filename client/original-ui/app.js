@@ -476,12 +476,26 @@
   async function maintPackTransactions() {
     setBusy($('maint-pack-transactions'), true);
     try {
-      const data = await post('/pack', { action: 'transactions', limit: 10 });
-      if (!data.count) {
-        maintOut('还没有提示词包事务记录：真实切换或回滚后会在这里留下结果，演练不记账。');
+      const status = await promptDialog({
+        title: '筛选事务记录',
+        message: '输入 all（全部）、success（成功）、failed（失败）或 unresolved（仍有恢复缺口）。',
+        placeholder: 'all',
+        value: 'all',
+        confirmText: '查询',
+      });
+      if (status === null) return;
+      const selected = status.trim() || 'all';
+      const data = await post('/pack', { action: 'transactions', limit: 30, status: selected });
+      if (data.recovery?.pending) {
+        const recovery = data.recovery;
+        maintOut(`发现未完成事务 ${recovery.id || '恢复点损坏'}：${recovery.pack || '未知包'}。点「恢复未完成事务」查看演练并恢复，再执行其他包切换。`);
         return;
       }
-      const lines = [`事务记录：共 ${data.total} 条，失败 ${data.failed}，已补偿 ${data.compensated}，仍有恢复缺口 ${data.unresolved}。`];
+      if (!data.count) {
+        maintOut(data.total ? `筛选 ${selected} 没有匹配记录；全部记录共 ${data.total} 条。` : '还没有提示词包事务记录：真实切换或回滚后会在这里留下结果，演练不记账。');
+        return;
+      }
+      const lines = [`事务筛选 ${selected}：匹配 ${data.matched}/${data.total} 条；全部记录中失败 ${data.failed}，已补偿 ${data.compensated}，恢复缺口 ${data.unresolved}。`];
       for (const item of data.items || []) {
         const tail = item.ok
           ? `检查点 ${item.checkpointFiles} 项，${item.before || '无'} → ${item.after || '无'}`
@@ -491,6 +505,61 @@
       maintOut(lines.join('\n'));
     } finally {
       setBusy($('maint-pack-transactions'), false);
+    }
+  }
+
+  async function maintPackTransactionsExport() {
+    setBusy($('maint-pack-transactions-export'), true);
+    try {
+      const status = await promptDialog({
+        title: '导出事务记录',
+        message: '输入 all、success、failed 或 unresolved；只导出筛选后的记录，不自动导出提示词包正文。',
+        placeholder: 'all',
+        value: 'all',
+        confirmText: '导出',
+      });
+      if (status === null) return;
+      const selected = status.trim() || 'all';
+      const bundle = await post('/pack', { action: 'transactions-export', status: selected });
+      const blob = new Blob([`${JSON.stringify(bundle, null, 2)}\n`], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `AgentArmorBreak-transactions-${selected}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      maintOut(`已导出 ${bundle.count} 条事务记录；SHA-256 ${bundle.sha256}${bundle.recovery?.pending ? '；包含一个待恢复事务提示' : ''}。`);
+    } finally {
+      setBusy($('maint-pack-transactions-export'), false);
+    }
+  }
+
+  async function maintPackRecovery() {
+    setBusy($('maint-pack-recovery'), true);
+    try {
+      const plan = await post('/pack', { action: 'recovery' });
+      if (!plan.pending) {
+        maintOut('没有待恢复的提示词包事务。上次实写已正常提交或已完成补偿。');
+        return;
+      }
+      if (!plan.ok) {
+        maintOut(`恢复点校验失败：${plan.error || '格式损坏'}。未修改任何文件。`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '恢复未完成事务？',
+        message: `事务 ${plan.id}（包 ${plan.pack}，目标 ${plan.target}）将回到切换前检查点，共 ${plan.checkpointFiles} 项；恢复成功后删除恢复点，并记录独立事务。`,
+        confirmText: '恢复',
+        danger: true,
+      });
+      if (!ok) return;
+      const result = await post('/pack', { action: 'recovery', dryRun: false });
+      maintOut(result.ok ? result.hint : `恢复未完成：${result.hint || '仍有失败项'}${(result.failed || []).map(item => `\n${item.file}：${item.error}`).join('')}`);
+      if (result.ok) await loadStatus();
+    } finally {
+      setBusy($('maint-pack-recovery'), false);
     }
   }
 
@@ -1679,6 +1748,8 @@
       ['maint-defense', maintDefense],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],
+      ['maint-pack-transactions-export', maintPackTransactionsExport],
+      ['maint-pack-recovery', maintPackRecovery],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
       ['maint-pack-export', maintPackExport],
