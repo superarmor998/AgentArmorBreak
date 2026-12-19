@@ -603,7 +603,18 @@
         maintOut('没有待恢复的提示词包事务，无需逐项重试。');
         return;
       }
-      const lastLog = (status.retryLog || []).slice(-1)[0];
+      const retryHistory = status.retryLog || [];
+      if (retryHistory.length > 0) {
+        const lines = [`恢复重试历史（${retryHistory.length} 次）：`];
+        for (const entry of retryHistory.slice(-6)) {
+          lines.push(`  ${fmtDateTime(entry.at)}：${entry.ok ? '已完成' : `仍有 ${entry.failed} 项失败`}，恢复 ${entry.restored} 项${entry.onlyFailed ? '（仅失败项）' : ''}`);
+          if (!entry.ok && Array.isArray(entry.failedFiles) && entry.failedFiles.length) {
+            lines.push(`    失败：${entry.failedFiles.slice(0, 4).join('、')}${entry.failedFiles.length > 4 ? `…等 ${entry.failedFiles.length} 个` : ''}`);
+          }
+        }
+        maintOut(lines.join('\n'));
+      }
+      const lastLog = retryHistory.slice(-1)[0];
       const failedCount = lastLog?.failed || 0;
       let onlyFailed = false;
       if (failedCount > 0) {
@@ -679,6 +690,7 @@
     setBusy($('maint-corpus-manifest'), true);
     try {
       const manifest = await post('/persona', { action: 'manifest' });
+      const sources = new Set((manifest.personas || []).map(p => p.source || 'local'));
       const lines = [
         `语料清单：${manifest.count} 份人设，${manifest.historyCount} 份历史版本，合计 ${fmtBytes(manifest.totalBytes || 0)}`,
         `清单 SHA-256：${manifest.sha256}`,
@@ -686,7 +698,34 @@
       for (const p of (manifest.personas || [])) {
         lines.push(`● ${p.id}：${fmtBytes(p.bytes)}，${p.source}，${(p.sha256 || '').slice(0, 12)}…，历史 ${p.historyCount} 版`);
       }
+      if (sources.size > 1) {
+        lines.push(`来源：${[...sources].join('、')}（可「按来源分文件导出」拆成交付用 JSON）`);
+      }
       maintOut(lines.join('\n'));
+      if (sources.size > 1) {
+        const ok = await confirmDialog({
+          title: '按来源分文件导出？',
+          message: `当前语料含 ${[...sources].join('、')} 多种来源。可导出 corpus-<来源>.json 分文件清单（各自带完整摘要），便于离线移交与逐来源核对。`,
+          confirmText: '导出',
+        });
+        if (!ok) return;
+        const dir = await promptDialog({
+          title: '导出目录',
+          message: '分文件清单写入哪个目录？留空写入状态目录 corpus-export。',
+          placeholder: '留空 = 状态目录',
+          confirmText: '导出',
+        });
+        if (dir === null) return;
+        const done = await post('/persona', { action: 'manifest', split: true, out: dir || undefined });
+        if (done.split && Array.isArray(done.exports)) {
+          maintOut([
+            `已按来源导出 ${done.exports.length} 份分文件清单：`,
+            ...done.exports.map(e => `  corpus-${e.source}.json（${fmtBytes(e.bytes)}，${e.count} 份，sha256 ${e.sha256.slice(0, 12)}…）`),
+          ].join('\n'));
+        } else {
+          maintOut('按来源分文件导出未返回结果。');
+        }
+      }
     } finally {
       setBusy($('maint-corpus-manifest'), false);
     }

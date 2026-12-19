@@ -232,6 +232,15 @@ export function personaTargets() {
 
 
 
+
+function atomicExport(file, body) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, body, 'utf8');
+  fs.renameSync(temp, file);
+  return Buffer.byteLength(body, 'utf8');
+}
+
 export function personaManifest(opts = {}) {
   ensure();
   const meta = readMeta();
@@ -258,42 +267,60 @@ export function personaManifest(opts = {}) {
       history,
     };
   });
+  const build = (personas, source) => {
+    const historyFlat = personas.flatMap(p => p.history.map(h => ({
+      id: p.id,
+      version: h.version,
+      path: path.join(HISTORY_DIR, p.id, `${h.version}.md`),
+      sha256: h.sha256,
+      capturedAt: h.at,
+      bytes: h.bytes,
+    })));
+    const payload = { personas, history: historyFlat };
+    return {
+      schema: MANIFEST_SCHEMA,
+      product: 'AgentArmorBreak',
+      version: VERSION,
+      capturedAt: new Date().toISOString(),
+      count: personas.length,
+      totalCount: all.length,
+      historyCount: historyFlat.length,
+      filters: { ids: idFilter ? [...idFilter] : null, source },
+      totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
+        + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
+      ...payload,
+      sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex'),
+    };
+  };
   let personas = idFilter ? all.filter(p => idFilter.has(p.id)) : all;
   if (sourceFilter) personas = personas.filter(p => p.source === sourceFilter);
-  const historyFlat = personas.flatMap(p => p.history.map(h => ({
-    id: p.id,
-    version: h.version,
-    path: path.join(HISTORY_DIR, p.id, `${h.version}.md`),
-    sha256: h.sha256,
-    capturedAt: h.at,
-    bytes: h.bytes,
-  })));
-  const payload = {
-    personas,
-    history: historyFlat,
-  };
-  const result = {
-    schema: MANIFEST_SCHEMA,
-    product: 'AgentArmorBreak',
-    version: VERSION,
-    capturedAt: new Date().toISOString(),
-    count: personas.length,
-    totalCount: all.length,
-    historyCount: historyFlat.length,
-    filters: { ids: idFilter ? [...idFilter] : null, source: sourceFilter },
-    totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
-      + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
-    ...payload,
-    sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex'),
-  };
+
+  if (opts.split && !sourceFilter) {
+    const exportDir = path.resolve(String(opts.exportDir || opts.exportPath || path.join(STATE_DIR, 'corpus-export')));
+    const groups = new Map();
+    for (const p of personas) {
+      const src = p.source || 'local';
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(p);
+    }
+    const exports = [];
+    for (const src of [...groups.keys()].sort()) {
+      const one = build(groups.get(src), src);
+      const file = path.join(exportDir, `corpus-${src}.json`);
+      const body = `${JSON.stringify(one, null, 2)}\n`;
+      const bytes = atomicExport(file, body);
+      exports.push({ source: src, path: file, bytes, sha256: one.sha256, count: one.count });
+    }
+    const merged = build(personas, null);
+    return { ...merged, split: true, exports };
+  }
+
+  const result = build(personas, sourceFilter);
   if (opts.exportPath) {
     const file = path.resolve(String(opts.exportPath));
-    fs.mkdirSync(path.dirname(file), { recursive: true });
     const body = `${JSON.stringify(result, null, 2)}\n`;
-    const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
-    fs.writeFileSync(temp, body, 'utf8');
-    fs.renameSync(temp, file);
-    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8'), sha256: result.sha256 };
+    const bytes = atomicExport(file, body);
+    result.exported = { path: file, bytes, sha256: result.sha256 };
   }
   return result;
 }

@@ -35,7 +35,7 @@ import {
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
-  packRecoveryArchiveClean, packRecoveryRetry, packRollback, packSave, packTransactions,
+  packRecoveryArchiveClean, packRecoveryLog, packRecoveryRetry, packRollback, packSave, packTransactions,
   packTransactionsExport, recoveryArchivePolicySet, recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
@@ -595,12 +595,14 @@ if (isEntry) {
         const ids = [];
         let outPath;
         let source;
+        let split = false;
         for (let i = 2; i < argv.length; i++) {
           if (argv[i] === '--id' && argv[i + 1]) { ids.push(argv[i + 1]); i += 1; }
           else if (argv[i] === '--out' && argv[i + 1]) { outPath = argv[i + 1]; i += 1; }
           else if (argv[i] === '--source' && argv[i + 1]) { source = argv[i + 1]; i += 1; }
+          else if (argv[i] === '--split') { split = true; }
         }
-        console.log(JSON.stringify(personaManifest({ ids, source, exportPath: outPath }), null, 2));
+        console.log(JSON.stringify(personaManifest({ ids, source, split, exportPath: outPath }), null, 2));
         process.exit(0);
       }
       throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / manifest）`);
@@ -881,6 +883,12 @@ if (isEntry) {
         console.log(JSON.stringify(recoveryStatus(), null, 2));
         process.exit(0);
       }
+      if (sub === 'recovery-log') {
+        const oi = argv.indexOf('--out');
+        const out = oi >= 0 ? argv[oi + 1] : undefined;
+        console.log(JSON.stringify(packRecoveryLog({ exportPath: out }), null, 2));
+        process.exit(0);
+      }
       if (sub === 'recovery-retry') {
         const ai = argv.indexOf('--attempts');
         const attempts = ai >= 0 ? Number(argv[ai + 1]) : 3;
@@ -913,7 +921,7 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery / recovery-retry / recovery-status / recovery-clean / recovery-policy）`);
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery / recovery-retry / recovery-status / recovery-log / recovery-clean / recovery-policy）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);

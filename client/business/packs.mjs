@@ -434,6 +434,35 @@ export function recoveryStatus() {
   };
 }
 
+
+
+export function packRecoveryLog(opts = {}) {
+  const { doc, error } = readRecoveryDocument();
+  const retryLog = doc && Array.isArray(doc.retryLog) ? doc.retryLog : [];
+  const result = {
+    at: new Date().toISOString(),
+    pending: Boolean(doc || error),
+    error: error || null,
+    id: doc?.id || null,
+    pack: doc?.pack || null,
+    target: doc?.target || null,
+    count: retryLog.length,
+    maxRetryLog: RECOVERY_RETRY_LOG_MAX,
+    retryLog,
+    file: RECOVERY_FILE,
+  };
+  if (opts.exportPath) {
+    const file = path.resolve(String(opts.exportPath));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const body = `${JSON.stringify(result, null, 2)}\n`;
+    const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, file);
+    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8') };
+  }
+  return result;
+}
+
 export function packRecovery(opts = {}) {
   const dryRun = opts.dryRun !== false;
   const { doc, error } = readRecoveryDocument();

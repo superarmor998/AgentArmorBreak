@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.26.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.26.0/AgentArmorBreak-v1.26.0.exe) |
-| Size | 94,469,280 bytes (90.1 MB) |
-| SHA-256 | `b9d81348ddd71fc6111e01afe17f5bd301ad4994df810c2e13069231993a4a6a` |
+| File | [`AgentArmorBreak-v1.27.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.27.0/AgentArmorBreak-v1.27.0.exe) |
+| Size | 94,473,888 bytes (90.1 MB) |
+| SHA-256 | `c8d00789b58864ebb3c3d8db09af4309464c02969c00ba86495e37a6dc9aabe3` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.26.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.27.0.exe SHA256`.
 
 ## 📑 Contents
 

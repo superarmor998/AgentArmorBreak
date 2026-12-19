@@ -35,7 +35,7 @@ import {
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
-  packRecoveryArchiveClean, packRecoveryRetry, packRollback, packSave, packTransactions,
+  packRecoveryArchiveClean, packRecoveryLog, packRecoveryRetry, packRollback, packSave, packTransactions,
   packTransactionsExport, recoveryArchivePolicySet, recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
@@ -380,7 +380,7 @@ export function createConsoleServer(opts = {}) {
       if (action === 'delete') return sendJson(res, personaDelete(body.id));
       if (action === 'history') return sendJson(res, personaHistory(body.id || 'default'));
       if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
-      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out }));
+      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out, split: body.split === true }));
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
           dryRun: Boolean(body.dryRun), targets: body.targets,
@@ -424,6 +424,7 @@ export function createConsoleServer(opts = {}) {
         return sendJson(res, result);
       }
       if (action === 'recovery-status') return sendJson(res, recoveryStatus());
+      if (action === 'recovery-log') return sendJson(res, packRecoveryLog({ exportPath: body.out }));
       if (action === 'recovery-retry') {
         const result = packRecoveryRetry({ dryRun: body.dryRun !== false, attempts: body.attempts, backoff: body.backoff, onlyFailed: body.onlyFailed === true });
         audit('pack.recovery-retry', { dryRun: body.dryRun !== false, onlyFailed: body.onlyFailed === true, ok: result.ok, retried: result.retried || 0 });
