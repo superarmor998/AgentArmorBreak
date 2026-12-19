@@ -564,6 +564,11 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     dirty,
     repaired,
     verified: dryRun ? null : verifyInjected(changed, target),
+    
+    
+    hint: dryRun
+      ? '演练完成：确认无误后加 --yes 落盘。'
+      : '写入已落盘；重启客户端并新开会话后生效（正在运行的客户端与旧会话不会自动刷新）。',
   };
 }
 
