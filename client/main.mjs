@@ -36,7 +36,7 @@ import {
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
   packRecoveryArchiveClean, packRecoveryRetry, packRollback, packSave, packTransactions,
-  packTransactionsExport, recoveryStatus,
+  packTransactionsExport, recoveryArchivePolicySet, recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
@@ -594,11 +594,13 @@ if (isEntry) {
       if (sub === 'manifest') {
         const ids = [];
         let outPath;
+        let source;
         for (let i = 2; i < argv.length; i++) {
           if (argv[i] === '--id' && argv[i + 1]) { ids.push(argv[i + 1]); i += 1; }
           else if (argv[i] === '--out' && argv[i + 1]) { outPath = argv[i + 1]; i += 1; }
+          else if (argv[i] === '--source' && argv[i + 1]) { source = argv[i + 1]; i += 1; }
         }
-        console.log(JSON.stringify(personaManifest({ ids, exportPath: outPath }), null, 2));
+        console.log(JSON.stringify(personaManifest({ ids, source, exportPath: outPath }), null, 2));
         process.exit(0);
       }
       throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / manifest）`);
@@ -882,9 +884,25 @@ if (isEntry) {
       if (sub === 'recovery-retry') {
         const ai = argv.indexOf('--attempts');
         const attempts = ai >= 0 ? Number(argv[ai + 1]) : 3;
-        const result = packRecoveryRetry({ dryRun: !argv.includes('--yes'), attempts: Number.isFinite(attempts) ? attempts : 3 });
+        const result = packRecoveryRetry({
+          dryRun: !argv.includes('--yes'),
+          attempts: Number.isFinite(attempts) ? attempts : 3,
+          onlyFailed: argv.includes('--only-failed'),
+        });
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
+      }
+      if (sub === 'recovery-policy') {
+        const ki = argv.indexOf('--keep');
+        const bi = argv.indexOf('--bytes');
+        const keep = ki >= 0 ? Number(argv[ki + 1]) : undefined;
+        const bytes = bi >= 0 ? Number(argv[bi + 1]) : undefined;
+        const result = recoveryArchivePolicySet({
+          keepBatches: Number.isFinite(keep) ? keep : undefined,
+          maxBytes: Number.isFinite(bytes) ? bytes : undefined,
+        });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
       }
       if (sub === 'recovery-clean') {
         const ki = argv.indexOf('--keep');
@@ -895,7 +913,7 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery / recovery-retry / recovery-status / recovery-clean）`);
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery / recovery-retry / recovery-status / recovery-clean / recovery-policy）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);

@@ -27,6 +27,64 @@ const RECOVERY_ARCHIVE_KEEP = 3;
 const RECOVERY_ARCHIVE_MAX_BYTES = 64 * 1024 * 1024;
 const RECOVERY_RETRY_MAX = 10;
 const RECOVERY_RETRY_LOG_MAX = 20;
+const RECOVERY_POLICY_FILE = path.join(STATE_DIR, 'pack-recovery-policy.json');
+const RECOVERY_ARCHIVE_KEEP_MIN = 1;
+const RECOVERY_ARCHIVE_KEEP_MAX = 50;
+const RECOVERY_ARCHIVE_MIN_BYTES = 1 * 1024 * 1024;
+const RECOVERY_ARCHIVE_MAX_BYTES_CAP = 512 * 1024 * 1024;
+
+function clampInt(value, min, max) {
+  const num = Math.trunc(Number(value));
+  if (!Number.isFinite(num)) return min;
+  return Math.max(min, Math.min(num, max));
+}
+
+
+
+function readRecoveryPolicy() {
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(RECOVERY_POLICY_FILE, 'utf8')); } catch { }
+  const keepBatches = clampInt(raw?.keepBatches ?? RECOVERY_ARCHIVE_KEEP, RECOVERY_ARCHIVE_KEEP_MIN, RECOVERY_ARCHIVE_KEEP_MAX);
+  const maxBytes = clampInt(raw?.maxBytes ?? RECOVERY_ARCHIVE_MAX_BYTES, RECOVERY_ARCHIVE_MIN_BYTES, RECOVERY_ARCHIVE_MAX_BYTES_CAP);
+  return {
+    keepBatches,
+    maxBytes,
+    configured: Boolean(raw && (Number.isInteger(raw.keepBatches) || Number.isInteger(raw.maxBytes))),
+    defaults: { keepBatches: RECOVERY_ARCHIVE_KEEP, maxBytes: RECOVERY_ARCHIVE_MAX_BYTES },
+    file: RECOVERY_POLICY_FILE,
+  };
+}
+
+export function recoveryArchivePolicySet(opts = {}) {
+  const current = readRecoveryPolicy();
+  const hasKeep = opts.keepBatches !== undefined && opts.keepBatches !== null && opts.keepBatches !== '';
+  const hasBytes = opts.maxBytes !== undefined && opts.maxBytes !== null && opts.maxBytes !== '';
+  if (!hasKeep && !hasBytes) throw new Error('恢复归档策略至少指定 --keep 或 --bytes 之一');
+  const keepBatches = hasKeep
+    ? clampInt(Number(opts.keepBatches), RECOVERY_ARCHIVE_KEEP_MIN, RECOVERY_ARCHIVE_KEEP_MAX)
+    : current.keepBatches;
+  const maxBytes = hasBytes
+    ? clampInt(Number(opts.maxBytes), RECOVERY_ARCHIVE_MIN_BYTES, RECOVERY_ARCHIVE_MAX_BYTES_CAP)
+    : current.maxBytes;
+  if (hasKeep && (Number.isNaN(Number(opts.keepBatches)) || Number(opts.keepBatches) < RECOVERY_ARCHIVE_KEEP_MIN)) {
+    throw new Error(`保留批次过小（至少 ${RECOVERY_ARCHIVE_KEEP_MIN}）`);
+  }
+  if (hasBytes && (Number.isNaN(Number(opts.maxBytes)) || Number(opts.maxBytes) < RECOVERY_ARCHIVE_MIN_BYTES)) {
+    throw new Error(`字节上限过小（至少 ${RECOVERY_ARCHIVE_MIN_BYTES} 字节）`);
+  }
+  fs.mkdirSync(path.dirname(RECOVERY_POLICY_FILE), { recursive: true });
+  const temp = `${RECOVERY_POLICY_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify({ keepBatches, maxBytes, at: new Date().toISOString() }, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, RECOVERY_POLICY_FILE);
+  return {
+    ok: true,
+    previous: { keepBatches: current.keepBatches, maxBytes: current.maxBytes },
+    keepBatches,
+    maxBytes,
+    defaults: { keepBatches: RECOVERY_ARCHIVE_KEEP, maxBytes: RECOVERY_ARCHIVE_MAX_BYTES },
+    file: RECOVERY_POLICY_FILE,
+  };
+}
 export const PACK_SCHEMA = 'saw-pack/1';
 export const PACK_TRANSACTION_SCHEMA = 'saw-pack-transactions/1';
 
@@ -247,7 +305,9 @@ export function recoveryArchiveList() {
 }
 
 
+
 export function recoveryArchivePolicy() {
+  const policy = readRecoveryPolicy();
   const inventory = recoveryArchiveList();
   const batch = new Map();
   for (const item of inventory.items) {
@@ -257,15 +317,19 @@ export function recoveryArchivePolicy() {
     batch.get(stamp).push(item);
   }
   return {
-    keepBatches: RECOVERY_ARCHIVE_KEEP,
-    maxBytes: RECOVERY_ARCHIVE_MAX_BYTES,
+    keepBatches: policy.keepBatches,
+    maxBytes: policy.maxBytes,
+    configured: policy.configured,
+    defaults: policy.defaults,
     currentBatches: batch.size,
     currentBytes: inventory.totalBytes,
+    file: policy.file,
   };
 }
 
 
 function autoTrimRecoveryArchive() {
+  const policy = readRecoveryPolicy();
   const inventory = recoveryArchiveList();
   if (inventory.items.length === 0) return { trimmed: 0, keptBatches: 0, totalBytes: 0 };
   const batch = new Map();
@@ -280,7 +344,7 @@ function autoTrimRecoveryArchive() {
   let keepCount = stamps.length;
   let removed = 0;
   for (const stamp of stamps) {
-    if (keepCount <= RECOVERY_ARCHIVE_KEEP && totalBytes <= RECOVERY_ARCHIVE_MAX_BYTES) break;
+    if (keepCount <= policy.keepBatches && totalBytes <= policy.maxBytes) break;
     for (const item of batch.get(stamp)) {
       try {
         fs.rmSync(item.file, { force: true });
@@ -475,32 +539,51 @@ function retryRestoreEntries(checkpoint, attempts, backoffMs) {
 
 
 
+
 export function packRecoveryRetry(opts = {}) {
   const dryRun = opts.dryRun !== false;
+  const onlyFailed = Boolean(opts.onlyFailed);
   const attempts = Math.max(1, Math.min(Number(opts.attempts) || 3, RECOVERY_RETRY_MAX));
   const backoffMs = Math.max(0, Math.min(Number(opts.backoff) || 50, 2000));
   const { doc, error } = readRecoveryDocument();
-  if (error) return { ...recoverySummary(null, error), ok: false, dryRun, retried: 0, failed: [], exitCode: 2, hint: '恢复点无法解析，未改动任何文件。' };
-  if (!doc) return { ...recoverySummary(null), ok: true, dryRun, retried: 0, failed: [], exitCode: 0, hint: '无待恢复检查点。' };
+  if (error) return { ...recoverySummary(null, error), ok: false, dryRun, onlyFailed, retried: 0, failed: [], exitCode: 2, hint: '恢复点无法解析，未改动任何文件。' };
+  if (!doc) return { ...recoverySummary(null), ok: true, dryRun, onlyFailed, retried: 0, failed: [], exitCode: 0, hint: '无待恢复检查点。' };
   let checkpoint;
   try {
     checkpoint = decodeRecovery(doc);
   } catch (decodeError) {
     return { ...recoverySummary(doc, String(decodeError?.message || decodeError).slice(0, 240)), ok: false, dryRun, retried: 0, failed: [], exitCode: 2, hint: '恢复点校验失败，未改动任何文件。' };
   }
+  let scoped = checkpoint;
+  let scopedNote = null;
+  if (onlyFailed) {
+    const retryLog = Array.isArray(doc.retryLog) ? doc.retryLog : [];
+    const last = retryLog[retryLog.length - 1];
+    const failedFiles = new Set((last && Array.isArray(last.failedFiles) ? last.failedFiles : []));
+    const narrowed = checkpoint.filter(item => item.other || failedFiles.has(item.file));
+    if (narrowed.length > 0 && narrowed.some(item => !item.other)) {
+      scoped = narrowed;
+      scopedNote = `仅重试最近失败项：${[...failedFiles].length} 个文件。`;
+    } else {
+      scopedNote = '没有可定位的失败文件记录，回退为全量检查点重试。';
+    }
+  }
+  const activeFiles = scoped.filter(item => !item.other);
   if (dryRun) {
     return {
       ...recoverySummary(doc),
       ok: true,
       dryRun: true,
       retried: 0,
-      planned: checkpoint.filter(item => !item.other).length,
+      onlyFailed,
+      scopedNote,
+      planned: activeFiles.length,
       failed: [],
       exitCode: 0,
-      hint: `将对 ${checkpoint.filter(item => !item.other).length} 个检查点文件逐项重试（每项最多 ${attempts} 次）；确认后加 --yes 执行。`,
+      hint: `将对 ${activeFiles.length} 个检查点文件逐项重试（每项最多 ${attempts} 次）；确认后加 --yes 执行。`,
     };
   }
-  const attempt = retryRestoreEntries(checkpoint, attempts, backoffMs);
+  const attempt = retryRestoreEntries(scoped, attempts, backoffMs);
   let cleared = false;
   let clearError = null;
   if (attempt.failed.length === 0) {
@@ -516,6 +599,7 @@ export function packRecoveryRetry(opts = {}) {
   const retryLog = [...(Array.isArray(doc.retryLog) ? doc.retryLog : []), {
     at: new Date().toISOString(),
     attempts,
+    onlyFailed,
     ok,
     restored: attempt.restored,
     failed: attempt.failed.length,
@@ -557,6 +641,8 @@ export function packRecoveryRetry(opts = {}) {
     cleared,
     retried: attempt.restored,
     attempts,
+    onlyFailed,
+    scopedNote,
     results: attempt.results,
     failed: attempt.failed,
     journal,

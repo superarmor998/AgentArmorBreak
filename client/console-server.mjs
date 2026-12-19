@@ -36,7 +36,7 @@ import {
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
   packRecoveryArchiveClean, packRecoveryRetry, packRollback, packSave, packTransactions,
-  packTransactionsExport, recoveryStatus,
+  packTransactionsExport, recoveryArchivePolicySet, recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
@@ -380,7 +380,7 @@ export function createConsoleServer(opts = {}) {
       if (action === 'delete') return sendJson(res, personaDelete(body.id));
       if (action === 'history') return sendJson(res, personaHistory(body.id || 'default'));
       if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
-      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, exportPath: body.out }));
+      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out }));
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
           dryRun: Boolean(body.dryRun), targets: body.targets,
@@ -425,9 +425,18 @@ export function createConsoleServer(opts = {}) {
       }
       if (action === 'recovery-status') return sendJson(res, recoveryStatus());
       if (action === 'recovery-retry') {
-        const result = packRecoveryRetry({ dryRun: body.dryRun !== false, attempts: body.attempts, backoff: body.backoff });
-        audit('pack.recovery-retry', { dryRun: body.dryRun !== false, ok: result.ok, retried: result.retried || 0 });
+        const result = packRecoveryRetry({ dryRun: body.dryRun !== false, attempts: body.attempts, backoff: body.backoff, onlyFailed: body.onlyFailed === true });
+        audit('pack.recovery-retry', { dryRun: body.dryRun !== false, onlyFailed: body.onlyFailed === true, ok: result.ok, retried: result.retried || 0 });
         return sendJson(res, result);
+      }
+      if (action === 'recovery-policy') {
+        try {
+          const result = recoveryArchivePolicySet({ keepBatches: body.keepBatches, maxBytes: body.maxBytes });
+          audit('pack.recovery-policy', { keepBatches: result.keepBatches, maxBytes: result.maxBytes });
+          return sendJson(res, result);
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_RECOVERY_POLICY');
+        }
       }
       if (action === 'recovery-clean') {
         const keep = Number.isFinite(Number(body.keep)) ? Number(body.keep) : 0;

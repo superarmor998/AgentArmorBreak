@@ -231,10 +231,12 @@ export function personaTargets() {
 
 
 
+
 export function personaManifest(opts = {}) {
   ensure();
   const meta = readMeta();
   const idFilter = Array.isArray(opts.ids) && opts.ids.length ? new Set(opts.ids.filter(id => ID_RE.test(String(id)))) : null;
+  const sourceFilter = opts.source && ['local', 'import'].includes(String(opts.source)) ? String(opts.source) : null;
   const all = personaList().map(item => {
     const file = path.join(DIR, `${item.id}.md`);
     let content = null;
@@ -256,7 +258,8 @@ export function personaManifest(opts = {}) {
       history,
     };
   });
-  const personas = idFilter ? all.filter(p => idFilter.has(p.id)) : all;
+  let personas = idFilter ? all.filter(p => idFilter.has(p.id)) : all;
+  if (sourceFilter) personas = personas.filter(p => p.source === sourceFilter);
   const historyFlat = personas.flatMap(p => p.history.map(h => ({
     id: p.id,
     version: h.version,
@@ -277,6 +280,7 @@ export function personaManifest(opts = {}) {
     count: personas.length,
     totalCount: all.length,
     historyCount: historyFlat.length,
+    filters: { ids: idFilter ? [...idFilter] : null, source: sourceFilter },
     totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
       + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
     ...payload,

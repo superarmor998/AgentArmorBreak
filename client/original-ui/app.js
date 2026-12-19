@@ -595,6 +595,86 @@
     }
   }
 
+  async function maintPackRetry() {
+    setBusy($('maint-pack-retry'), true);
+    try {
+      const status = await post('/pack', { action: 'recovery-status' });
+      if (!status.pending) {
+        maintOut('没有待恢复的提示词包事务，无需逐项重试。');
+        return;
+      }
+      const lastLog = (status.retryLog || []).slice(-1)[0];
+      const failedCount = lastLog?.failed || 0;
+      let onlyFailed = false;
+      if (failedCount > 0) {
+        onlyFailed = await confirmDialog({
+          title: '只重试失败项？',
+          message: `最近一次重试仍有 ${failedCount} 个文件失败。点「只重试失败项」仅补做这些失败文件，点「全量重试」则对检查点全部文件逐项重试。`,
+          confirmText: '只重试失败项',
+          cancelText: '全量重试',
+        });
+      }
+      const attemptsInput = await promptDialog({
+        title: '逐项重试次数',
+        message: '每个文件最多尝试几次（1-10，默认 3）？',
+        placeholder: '3',
+        confirmText: '重试',
+      });
+      if (attemptsInput === null) return;
+      const attempts = Math.max(1, Math.min(Number.parseInt(attemptsInput || '3', 10) || 3, 10));
+      const plan = await post('/pack', { action: 'recovery-retry', onlyFailed, attempts });
+      if (!plan.pending) {
+        maintOut('没有待恢复的检查点。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '逐项重试恢复？',
+        message: `将对 ${plan.planned} 个检查点文件逐项重试（每项最多 ${attempts} 次${onlyFailed ? '，仅限最近失败项' : ''}）。全部补齐才归档恢复点。`,
+        confirmText: '执行重试',
+      });
+      if (!ok) return;
+      const done = await post('/pack', { action: 'recovery-retry', onlyFailed, attempts, dryRun: false });
+      maintOut(done.ok
+        ? done.hint
+        : `重试未完成：${done.hint || '仍有失败项'}${(done.failed || []).map(item => `\n${item.file}：${item.error}`).join('')}`);
+    } finally {
+      setBusy($('maint-pack-retry'), false);
+    }
+  }
+
+  async function maintRecoveryPolicy() {
+    setBusy($('maint-recovery-policy'), true);
+    try {
+      const status = await post('/pack', { action: 'recovery-status' });
+      const policy = status.archivePolicy || {};
+      const lines = [
+        `归档裁剪策略：保留 ${policy.keepBatches} 批，总量上限 ${fmtBytes(policy.maxBytes || 0)}${policy.configured ? '（已配置）' : '（内置默认）'}`,
+        `当前占用：${policy.currentBatches || 0} 批，${fmtBytes(policy.currentBytes || 0)}。`,
+      ];
+      const keepInput = await promptDialog({
+        title: '保留批次',
+        message: `保留最近多少批完成归档（1-50，当前 ${policy.keepBatches}）？留空保持。`,
+        placeholder: String(policy.keepBatches || 3),
+        confirmText: '下一步',
+      });
+      if (keepInput === null) { maintOut(lines.join('\n')); return; }
+      const bytesInput = await promptDialog({
+        title: '总量上限（MB）',
+        message: `归档总量上限多少 MB（1-512，当前 ${Math.round((policy.maxBytes || 0) / 1048576)}）？留空保持。`,
+        placeholder: String(Math.round((policy.maxBytes || 0) / 1048576) || 64),
+        confirmText: '保存',
+      });
+      if (bytesInput === null) { maintOut(lines.join('\n')); return; }
+      const payload = { action: 'recovery-policy' };
+      if (keepInput) payload.keepBatches = Number.parseInt(keepInput, 10);
+      if (bytesInput) payload.maxBytes = Number.parseInt(bytesInput, 10) * 1048576;
+      const done = await post('/pack', payload);
+      maintOut(`已更新归档裁剪策略：保留 ${done.keepBatches} 批，总量上限 ${fmtBytes(done.maxBytes)}。后续归档写入后自动按此裁剪。`);
+    } finally {
+      setBusy($('maint-recovery-policy'), false);
+    }
+  }
+
   async function maintCorpusManifest() {
     setBusy($('maint-corpus-manifest'), true);
     try {
@@ -1799,7 +1879,9 @@
       ['maint-pack-transactions', maintPackTransactions],
       ['maint-pack-transactions-export', maintPackTransactionsExport],
       ['maint-pack-recovery', maintPackRecovery],
+      ['maint-pack-retry', maintPackRetry],
       ['maint-recovery-archive', maintRecoveryArchive],
+      ['maint-recovery-policy', maintRecoveryPolicy],
       ['maint-corpus-manifest', maintCorpusManifest],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
