@@ -19,9 +19,11 @@ const HISTORY_MAX = 30;
 const TRANSACTION_FILE = path.join(STATE_DIR, 'pack-transactions.json');
 const TRANSACTION_MAX = 30;
 const RECOVERY_FILE = path.join(STATE_DIR, 'pack-recovery.json');
-const RECOVERY_ARCHIVE_FILE = path.join(STATE_DIR, 'pack-recovery.completed.json');
+const RECOVERY_ARCHIVE_PREFIX = 'pack-recovery.completed.';
+const RECOVERY_ARCHIVE_DIR = STATE_DIR;
 const RECOVERY_SCHEMA = 'saw-pack-recovery/1';
 const RECOVERY_MAX_BYTES = 32 * 1024 * 1024;
+const RECOVERY_ARCHIVE_KEEP = 3;
 export const PACK_SCHEMA = 'saw-pack/1';
 export const PACK_TRANSACTION_SCHEMA = 'saw-pack-transactions/1';
 
@@ -200,16 +202,104 @@ function decodeRecovery(doc) {
   return checkpoint;
 }
 
-function clearRecovery(id) {
+function clearRecovery(id, meta = {}) {
   const current = readRecoveryDocument();
   if (current.doc && current.doc.id !== id) throw new Error('恢复点已被其他事务替换，拒绝清除');
   if (!fs.existsSync(RECOVERY_FILE)) return;
-  atomicWriteFile(RECOVERY_ARCHIVE_FILE, JSON.stringify({
+  
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const base = path.join(RECOVERY_ARCHIVE_DIR, `${RECOVERY_ARCHIVE_PREFIX}${stamp}`);
+  atomicWriteFile(`${base}.json`, JSON.stringify({
     id,
     completedAt: new Date().toISOString(),
     version: VERSION,
+    checkpointFiles: Number(meta.checkpointFiles) || 0,
+    restored: Number(meta.restored) || 0,
   }, null, 2) + '\n');
-  fs.renameSync(RECOVERY_FILE, `${RECOVERY_ARCHIVE_FILE}.checkpoint`);
+  fs.renameSync(RECOVERY_FILE, `${base}.checkpoint`);
+  const legacy = path.join(RECOVERY_ARCHIVE_DIR, 'pack-recovery.completed.json');
+  if (fs.existsSync(legacy)) fs.rmSync(legacy, { force: true });
+}
+
+
+export function recoveryArchiveList() {
+  let names = [];
+  try {
+    names = fs.readdirSync(RECOVERY_ARCHIVE_DIR).filter(name => name.startsWith(RECOVERY_ARCHIVE_PREFIX));
+  } catch { }
+  const items = names.map(name => {
+    const file = path.join(RECOVERY_ARCHIVE_DIR, name);
+    let bytes = 0;
+    let mtime = null;
+    try {
+      const stat = fs.statSync(file);
+      bytes = stat.size;
+      mtime = new Date(stat.mtimeMs).toISOString();
+    } catch { }
+    return { file, name, bytes, mtime };
+  }).sort((a, b) => (b.mtime || '').localeCompare(a.mtime || ''));
+  const totalBytes = items.reduce((sum, item) => sum + item.bytes, 0);
+  return { count: items.length, totalBytes, items, dir: RECOVERY_ARCHIVE_DIR };
+}
+
+
+
+export function packRecoveryArchiveClean(opts = {}) {
+  const keep = Math.max(0, Math.min(Number(opts.keep) || 0, 50));
+  const apply = Boolean(opts.apply);
+  const inventory = recoveryArchiveList();
+  const batch = new Map();
+  for (const item of inventory.items) {
+    const match = item.name.match(/^pack-recovery\.completed\.(.+)\.(json|checkpoint)$/);
+    const stamp = match ? match[1] : item.name;
+    if (!batch.has(stamp)) batch.set(stamp, []);
+    batch.get(stamp).push(item);
+  }
+  const stamps = [...batch.keys()].sort((a, b) => b.localeCompare(a));
+  const keepStamps = new Set(stamps.slice(0, keep));
+  const remove = [];
+  for (const stamp of stamps) {
+    if (keepStamps.has(stamp)) continue;
+    for (const item of batch.get(stamp)) remove.push(item);
+  }
+  if (apply) {
+    const removed = [];
+    for (const item of remove) {
+      try { fs.rmSync(item.file, { force: true }); removed.push(item.name); } catch { }
+    }
+    return {
+      ok: true,
+      dryRun: false,
+      keep,
+      removed: removed.length,
+      keptBatches: Math.min(keep, stamps.length),
+      removedNames: removed,
+      remaining: recoveryArchiveList(),
+    };
+  }
+  return {
+    ok: true,
+    dryRun: true,
+    keep,
+    toRemove: remove.length,
+    keptBatches: Math.min(keep, stamps.length),
+    plan: remove.map(item => item.name),
+    inventory,
+    hint: `将清理 ${remove.length} 个已完成归档文件（保留最近 ${keep} 批）；确认后加 --yes 执行。`,
+  };
+}
+
+
+export function recoveryStatus() {
+  const pending = packRecovery({ dryRun: true });
+  const archive = recoveryArchiveList();
+  return {
+    at: new Date().toISOString(),
+    pending: pending.pending,
+    recovery: pending,
+    archive,
+    file: RECOVERY_FILE,
+  };
 }
 
 export function packRecovery(opts = {}) {
@@ -231,7 +321,7 @@ export function packRecovery(opts = {}) {
   let cleared = false;
   let clearError = null;
   if (rollback.ok) {
-    try { clearRecovery(doc.id); cleared = true; } catch (removeError) { clearError = String(removeError?.message || removeError).slice(0, 200); }
+    try { clearRecovery(doc.id, { checkpointFiles: checkpoint.length, restored: rollback.restored }); cleared = true; } catch (removeError) { clearError = String(removeError?.message || removeError).slice(0, 200); }
   }
   const failed = clearError ? [...rollback.failed, { file: RECOVERY_FILE, error: clearError }] : rollback.failed;
   const ok = rollback.ok && cleared;
@@ -513,7 +603,7 @@ export function packApply(id, opts = {}) {
     const rollback = dryRun ? { ok: true, restored: 0, failed: [] } : restorePackCheckpoint(checkpoint);
     if (!dryRun && rollback.ok) {
       try {
-        clearRecovery(recovery.id);
+        clearRecovery(recovery.id, { checkpointFiles: checkpoint ? checkpoint.length : 0, restored: rollback.restored });
       } catch (error) {
         rollback.ok = false;
         rollback.failed.push({ file: RECOVERY_FILE, error: String(error?.message || error).slice(0, 200) });
@@ -628,7 +718,7 @@ export function packApply(id, opts = {}) {
 
     if (!dryRun) {
       try {
-        clearRecovery(recovery.id);
+        clearRecovery(recovery.id, { checkpointFiles: checkpoint ? checkpoint.length : 0, restored: 0 });
       } catch (error) {
         state.active = beforeActive;
         state.appliedAt = beforeAppliedAt;
@@ -847,7 +937,7 @@ export function packImport(bundle, opts = {}) {
     };
   }
   
-  if (persona) personaWrite(persona.id, persona.text);
+  if (persona) personaWrite(persona.id, persona.text, { source: 'import' });
   const nextState = readAll();
   nextState.packs[id] = normalized;
   recordHistory(nextState, {

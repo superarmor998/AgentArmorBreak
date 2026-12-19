@@ -30,12 +30,13 @@ import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
-  personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
-  personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaRead,
+  personaRestore, personaTargets, personaWrite,
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
-  packRollback, packSave, packTransactions, packTransactionsExport,
+  packRecoveryArchiveClean, packRollback, packSave, packTransactions, packTransactionsExport,
+  recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
@@ -379,6 +380,7 @@ export function createConsoleServer(opts = {}) {
       if (action === 'delete') return sendJson(res, personaDelete(body.id));
       if (action === 'history') return sendJson(res, personaHistory(body.id || 'default'));
       if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
+      if (action === 'manifest') return sendJson(res, personaManifest());
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
           dryRun: Boolean(body.dryRun), targets: body.targets,
@@ -419,6 +421,13 @@ export function createConsoleServer(opts = {}) {
       if (action === 'recovery') {
         const result = packRecovery({ dryRun: body.dryRun !== false });
         audit('pack.recovery', { dryRun: body.dryRun !== false, ok: result.ok, restored: result.restored || 0 });
+        return sendJson(res, result);
+      }
+      if (action === 'recovery-status') return sendJson(res, recoveryStatus());
+      if (action === 'recovery-clean') {
+        const keep = Number.isFinite(Number(body.keep)) ? Number(body.keep) : 0;
+        const result = packRecoveryArchiveClean({ keep, apply: body.apply === true });
+        audit('pack.recovery-clean', { keep, apply: body.apply === true, removed: result.removed || result.toRemove || 0 });
         return sendJson(res, result);
       }
       if (action === 'export') {

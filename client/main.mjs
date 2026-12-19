@@ -30,12 +30,13 @@ import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
-  personaApply, personaDelete, personaHistory, personaList, personaRead, personaRestore,
-  personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaRead,
+  personaRestore, personaTargets, personaWrite,
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
-  packRollback, packSave, packTransactions, packTransactionsExport,
+  packRecoveryArchiveClean, packRollback, packSave, packTransactions, packTransactionsExport,
+  recoveryStatus,
 } from './business/packs.mjs';
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
@@ -590,7 +591,11 @@ if (isEntry) {
         console.log(JSON.stringify(personaRestore(id, version), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore）`);
+      if (sub === 'manifest') {
+        console.log(JSON.stringify(personaManifest(), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / manifest）`);
     } catch (err) {
       console.error(`人设操作失败：${err?.message || err}`);
       process.exit(3);
@@ -864,7 +869,18 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
       }
-      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery）`);
+      if (sub === 'recovery-status') {
+        console.log(JSON.stringify(recoveryStatus(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'recovery-clean') {
+        const ki = argv.indexOf('--keep');
+        const keep = ki >= 0 ? Number(argv[ki + 1]) : 0;
+        const result = packRecoveryArchiveClean({ keep: Number.isFinite(keep) ? keep : 0, apply: argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / save / apply / rollback / delete / export / import / history / transactions / transactions-export / recovery / recovery-status / recovery-clean）`);
     } catch (err) {
       console.error(`提示词包操作失败：${err?.message || err}`);
       process.exit(err?.code === 'OUT_OF_SCOPE' ? 2 : 3);

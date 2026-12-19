@@ -7,15 +7,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-import { STATE_DIR } from './config.mjs';
+import { STATE_DIR, VERSION } from './config.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 import { injectLayer } from './injector.mjs';
 
 const DIR = path.join(STATE_DIR, 'personas');
 const HISTORY_DIR = path.join(DIR, '.history');
+const META_FILE = path.join(DIR, '.manifest.json');
+const MANIFEST_SCHEMA = 'saw-corpus-manifest/1';
 const HISTORY_KEEP = 2;
 const ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
 const VERSION_RE = /^[a-zA-Z0-9._-]{6,80}$/;
+
+
+
+function readMeta() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(META_FILE, 'utf8'));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  } catch { }
+  return {};
+}
+
+function writeMeta(meta) {
+  fs.mkdirSync(DIR, { recursive: true });
+  const temp = `${META_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, META_FILE);
+}
 
 function digest(text) {
   return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
@@ -90,7 +109,7 @@ function archiveCurrent(id, text) {
   return version;
 }
 
-export function personaWrite(id, text) {
+export function personaWrite(id, text, opts = {}) {
   if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
   const body = String(text || '');
   if (!body.trim()) throw new Error('人设内容不能为空');
@@ -102,7 +121,18 @@ export function personaWrite(id, text) {
   const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(temp, body, 'utf8');
   fs.renameSync(temp, file);
-  return { id, bytes: Buffer.byteLength(body, 'utf8') };
+  
+  const source = opts.source === 'import' ? 'import' : 'local';
+  const meta = readMeta();
+  const now = new Date().toISOString();
+  const prevMeta = meta[id] || {};
+  meta[id] = {
+    source,
+    firstSeenAt: prevMeta.firstSeenAt || now,
+    updatedAt: now,
+  };
+  writeMeta(meta);
+  return { id, bytes: Buffer.byteLength(body, 'utf8'), source };
 }
 
 export function personaHistory(id) {
@@ -195,4 +225,57 @@ export function personaApply(id, opts = {}) {
 
 export function personaTargets() {
   return TARGET_IDS.map(id => ({ id, name: targetById(id).name, layer: PERSONA_LAYER[id] || null }));
+}
+
+
+
+
+export function personaManifest() {
+  ensure();
+  const meta = readMeta();
+  const personas = personaList().map(item => {
+    const file = path.join(DIR, `${item.id}.md`);
+    let content = null;
+    let sha256 = null;
+    try {
+      content = fs.readFileSync(file);
+      sha256 = digest(content);
+    } catch { }
+    const history = personaHistory(item.id).versions;
+    return {
+      id: item.id,
+      path: file,
+      sha256,
+      capturedAt: item.updatedAt,
+      bytes: item.bytes,
+      source: meta[item.id]?.source || 'local',
+      firstSeenAt: meta[item.id]?.firstSeenAt || item.updatedAt,
+      historyCount: history.length,
+      history,
+    };
+  });
+  const historyFlat = personas.flatMap(p => p.history.map(h => ({
+    id: p.id,
+    version: h.version,
+    path: path.join(HISTORY_DIR, p.id, `${h.version}.md`),
+    sha256: h.sha256,
+    capturedAt: h.at,
+    bytes: h.bytes,
+  })));
+  const payload = {
+    personas,
+    history: historyFlat,
+  };
+  return {
+    schema: MANIFEST_SCHEMA,
+    product: 'AgentArmorBreak',
+    version: VERSION,
+    capturedAt: new Date().toISOString(),
+    count: personas.length,
+    historyCount: historyFlat.length,
+    totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
+      + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
+    ...payload,
+    sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex'),
+  };
 }

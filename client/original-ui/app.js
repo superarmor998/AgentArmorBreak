@@ -563,6 +563,55 @@
     }
   }
 
+  async function maintRecoveryArchive() {
+    setBusy($('maint-recovery-archive'), true);
+    try {
+      const status = await post('/pack', { action: 'recovery-status' });
+      const archive = status.archive || {};
+      const lines = [];
+      lines.push(`待恢复事务：${status.pending ? `${status.recovery?.id || '损坏恢复点'}（包 ${status.recovery?.pack || '未知'}）` : '无'}`);
+      lines.push(`已完成恢复归档：${archive.count || 0} 个文件，占用 ${fmtBytes(archive.totalBytes || 0)}`);
+      for (const item of (archive.items || []).slice(0, 10)) {
+        lines.push(`  ${item.name}（${fmtBytes(item.bytes)}，${fmtDateTime(item.mtime)}）`);
+      }
+      maintOut(lines.join('\n'));
+      if ((archive.count || 0) === 0) return;
+      const ok = await confirmDialog({
+        title: '清理恢复归档？',
+        message: '将删除较早的已完成恢复归档，保留最近 3 批（含元数据与检查点）。待恢复检查点不受影响。',
+        confirmText: '清理',
+        danger: true,
+      });
+      if (!ok) return;
+      const plan = await post('/pack', { action: 'recovery-clean', keep: 3 });
+      const done = plan.dryRun === false
+        ? plan
+        : await post('/pack', { action: 'recovery-clean', keep: 3, apply: true });
+      maintOut(done.dryRun === false
+        ? `已清理 ${done.removed} 个归档文件，保留最近 ${done.keptBatches} 批。`
+        : `演练：将清理 ${done.toRemove} 个文件，保留最近 ${done.keptBatches} 批（确认后执行）。`);
+    } finally {
+      setBusy($('maint-recovery-archive'), false);
+    }
+  }
+
+  async function maintCorpusManifest() {
+    setBusy($('maint-corpus-manifest'), true);
+    try {
+      const manifest = await post('/persona', { action: 'manifest' });
+      const lines = [
+        `语料清单：${manifest.count} 份人设，${manifest.historyCount} 份历史版本，合计 ${fmtBytes(manifest.totalBytes || 0)}`,
+        `清单 SHA-256：${manifest.sha256}`,
+      ];
+      for (const p of (manifest.personas || [])) {
+        lines.push(`● ${p.id}：${fmtBytes(p.bytes)}，${p.source}，${(p.sha256 || '').slice(0, 12)}…，历史 ${p.historyCount} 版`);
+      }
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-corpus-manifest'), false);
+    }
+  }
+
   async function maintPackApply() {
     setBusy($('maint-pack-apply'), true);
     try {
@@ -1750,6 +1799,8 @@
       ['maint-pack-transactions', maintPackTransactions],
       ['maint-pack-transactions-export', maintPackTransactionsExport],
       ['maint-pack-recovery', maintPackRecovery],
+      ['maint-recovery-archive', maintRecoveryArchive],
+      ['maint-corpus-manifest', maintCorpusManifest],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
       ['maint-pack-export', maintPackExport],
