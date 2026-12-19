@@ -230,10 +230,12 @@ export function personaTargets() {
 
 
 
-export function personaManifest() {
+
+export function personaManifest(opts = {}) {
   ensure();
   const meta = readMeta();
-  const personas = personaList().map(item => {
+  const idFilter = Array.isArray(opts.ids) && opts.ids.length ? new Set(opts.ids.filter(id => ID_RE.test(String(id)))) : null;
+  const all = personaList().map(item => {
     const file = path.join(DIR, `${item.id}.md`);
     let content = null;
     let sha256 = null;
@@ -254,6 +256,7 @@ export function personaManifest() {
       history,
     };
   });
+  const personas = idFilter ? all.filter(p => idFilter.has(p.id)) : all;
   const historyFlat = personas.flatMap(p => p.history.map(h => ({
     id: p.id,
     version: h.version,
@@ -266,16 +269,27 @@ export function personaManifest() {
     personas,
     history: historyFlat,
   };
-  return {
+  const result = {
     schema: MANIFEST_SCHEMA,
     product: 'AgentArmorBreak',
     version: VERSION,
     capturedAt: new Date().toISOString(),
     count: personas.length,
+    totalCount: all.length,
     historyCount: historyFlat.length,
     totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
       + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
     ...payload,
     sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex'),
   };
+  if (opts.exportPath) {
+    const file = path.resolve(String(opts.exportPath));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const body = `${JSON.stringify(result, null, 2)}\n`;
+    const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, file);
+    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8'), sha256: result.sha256 };
+  }
+  return result;
 }
