@@ -231,6 +231,7 @@
               <button class="btn tiny" id="maint-secret-deep" type="button"><span data-icon="layers" data-size="13"></span>深扫默认切换</button>
               <button class="btn tiny" id="maint-defense" type="button"><span data-icon="radar" data-size="13"></span>防御规则</button>
               <button class="btn tiny" id="maint-config-template" type="button"><span data-icon="sliders" data-size="13"></span>配置模板</button>
+              <button class="btn tiny danger" id="maint-cleanup" type="button"><span data-icon="trash" data-size="13"></span>一键清理还原</button>
             </div>
             <p class="section-note">提示词包与验收：包可一次切换人设与强化段；固定验收在隔离沙箱跑 9 步，不碰本机配置。</p>
             <div class="btn-row">
@@ -473,6 +474,22 @@
           <button class="btn quiet" id="disclaimer-close" type="button">关闭</button>
         </div>
         <pre class="modal-body" id="disclaimer-body">读取中…</pre>
+      </div>
+    </div>
+
+    <div class="modal" id="cleanup-modal" hidden>
+      <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="cleanup-title">
+        <div class="modal-head">
+          <h2 id="cleanup-title">一键清理还原</h2>
+          <button class="btn quiet" id="cleanup-close" type="button">取消</button>
+        </div>
+        <div class="modal-body cleanup-body">
+          <p class="section-note" id="cleanup-note">正在清理还原，完成后将自动退出控制台与程序…</p>
+          <pre class="cleanup-log mono" id="cleanup-log">初始化中…</pre>
+        </div>
+        <div class="dialog-actions" style="padding:0 22px 18px">
+          <button class="btn primary" id="cleanup-confirm" type="button">开始清理还原</button>
+        </div>
       </div>
     </div>
 

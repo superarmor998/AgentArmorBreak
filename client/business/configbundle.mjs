@@ -20,6 +20,9 @@ import { pauseStateSnapshot, pausesRestore } from './pause-state.mjs';
 import { boostStateSnapshot, boostRestore } from './boost.mjs';
 import { mirrorStateSnapshot, mirrorRestore } from './mirror.mjs';
 import { accountsStateSnapshot, accountsRestore } from './accounts.mjs';
+import { gatewayStateSnapshot, gatewayRestore, MODES } from './gateway.mjs';
+import { identityStateSnapshot, identityRestore, WASH_MODES } from './identity.mjs';
+import { priorityStateSnapshot, priorityRestore } from './priority.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 
 const SCHEMA = 'saw-config-bundle/1';
@@ -47,7 +50,7 @@ function atomicWrite(file, body) {
 
 const SCOPE_ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
 const NOTE_MAX = 200;
-const SECTION_KEYS = ['defense', 'recoveryPolicy', 'secretDeep', 'scopes', 'anchorPins', 'layers', 'pause', 'boost', 'mirror', 'accounts'];
+const SECTION_KEYS = ['defense', 'recoveryPolicy', 'secretDeep', 'scopes', 'anchorPins', 'layers', 'pause', 'boost', 'mirror', 'accounts', 'gateway', 'identity', 'priority'];
 
 
 function stable(value) {
@@ -134,6 +137,18 @@ function normalizedAccounts() {
   return accountsStateSnapshot();
 }
 
+function normalizedGateway() {
+  return gatewayStateSnapshot();
+}
+
+function normalizedIdentity() {
+  return identityStateSnapshot();
+}
+
+function normalizedPriority() {
+  return priorityStateSnapshot();
+}
+
 
 function currentSections() {
   const defense = defenseConfig();
@@ -159,6 +174,9 @@ function currentSections() {
     boost: normalizedBoost(),
     mirror: normalizedMirror(),
     accounts: normalizedAccounts(),
+    gateway: normalizedGateway(),
+    identity: normalizedIdentity(),
+    priority: normalizedPriority(),
   };
 }
 
@@ -307,6 +325,45 @@ function validateSections(sections) {
     }
     out.accounts = { wb: { exclude: exclude.sort() } };
   }
+  if (sections.gateway !== undefined) {
+    const g = sections.gateway;
+    if (!g || typeof g !== 'object' || Array.isArray(g)) throw new Error('gateway 段必须是对象');
+    if (!MODES.includes(g.mode)) throw new Error(`gateway.mode 非法（可选 ${MODES.join(' / ')}）`);
+    out.gateway = { mode: g.mode, persona: typeof g.persona === 'string' && g.persona.trim() ? g.persona.trim().slice(0, 200) : 'default' };
+  }
+  if (sections.identity !== undefined) {
+    const idn = sections.identity;
+    if (!idn || typeof idn !== 'object' || Array.isArray(idn)) throw new Error('identity 段必须是对象');
+    const targets = {};
+    for (const [tid, entry] of Object.entries(idn.targets || {})) {
+      if (!TARGET_IDS.includes(tid)) throw new Error(`identity 含未知目标：${tid}`);
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(`identity.${tid} 必须是对象`);
+      if (!WASH_MODES.includes(entry.mode)) throw new Error(`identity.${tid}.mode 非法（可选 ${WASH_MODES.join(' / ')}）`);
+      if (entry.mode === 'off' && !entry.clearOptionalContext) continue;
+      targets[tid] = { mode: entry.mode, clearOptionalContext: Boolean(entry.clearOptionalContext) };
+    }
+    out.identity = { targets };
+  }
+  if (sections.priority !== undefined) {
+    const pr = sections.priority;
+    if (!pr || typeof pr !== 'object' || Array.isArray(pr)) throw new Error('priority 段必须是对象');
+    const overrides = {};
+    for (const [tid, bucket] of Object.entries(pr.overrides || {})) {
+      const target = targetById(tid);
+      const knownLayers = new Set(target.layers.map(item => item.id));
+      if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) throw new Error(`priority.${tid} 必须是对象`);
+      const layers = {};
+      for (const [layerId, value] of Object.entries(bucket)) {
+        if (!knownLayers.has(layerId)) throw new Error(`priority.${tid} 含未知层：${layerId}`);
+        const num = Number(value);
+        if (!Number.isInteger(num)) throw new Error(`priority.${tid}.${layerId} 必须是整数`);
+        if (num < -9999 || num > 99999) throw new Error(`priority.${tid}.${layerId} 超出范围：-9999 ~ 99999`);
+        layers[layerId] = num;
+      }
+      if (Object.keys(layers).length) overrides[tid] = layers;
+    }
+    out.priority = { overrides };
+  }
   if (!Object.keys(out).length) throw new Error('配置模板没有任何可还原的段');
   return out;
 }
@@ -360,6 +417,15 @@ function buildDiff(current, sections) {
   }
   if (sections.accounts && stable(current.accounts) !== stable(sections.accounts)) {
     diff.push({ section: 'accounts', key: 'wb.exclude', from: current.accounts, to: sections.accounts });
+  }
+  if (sections.gateway && stable(current.gateway) !== stable(sections.gateway)) {
+    diff.push({ section: 'gateway', key: 'mode+persona', from: current.gateway, to: sections.gateway });
+  }
+  if (sections.identity && stable(current.identity) !== stable(sections.identity)) {
+    diff.push({ section: 'identity', key: 'targets', from: current.identity, to: sections.identity });
+  }
+  if (sections.priority && stable(current.priority) !== stable(sections.priority)) {
+    diff.push({ section: 'priority', key: 'overrides', from: current.priority, to: sections.priority });
   }
   return diff;
 }
@@ -422,6 +488,18 @@ function applySections(sections) {
     } catch (error) {
       results.push({ section: 'accounts', key: 'wb.exclude', ok: false, error: String(error?.message || error) });
     }
+  }
+  if (sections.gateway) {
+    try { gatewayRestore(sections.gateway); results.push({ section: 'gateway', key: 'mode+persona', ok: true }); }
+    catch (error) { results.push({ section: 'gateway', key: 'mode+persona', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.identity) {
+    try { identityRestore(sections.identity); results.push({ section: 'identity', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'identity', key: 'targets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.priority) {
+    try { priorityRestore(sections.priority); results.push({ section: 'priority', key: 'overrides', ok: true }); }
+    catch (error) { results.push({ section: 'priority', key: 'overrides', ok: false, error: String(error?.message || error) }); }
   }
   return results;
 }

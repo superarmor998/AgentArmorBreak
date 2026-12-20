@@ -29,6 +29,7 @@ import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
+import { cleanup } from './business/cleanup.mjs';
 import {
   personaApply, personaDelete, personaHistory, personaList, personaManifest, personaRead,
   personaRestore, personaTargets, personaWrite,
@@ -543,6 +544,31 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, body.target
         ? uninstallTarget(body.target, { apply: Boolean(body.apply), requireClosed })
         : uninstallAll({ apply: Boolean(body.apply), requireClosed }));
+    }
+    if (pathname === '/api/cleanup' && method === 'POST') {
+      
+      
+      const body = await readJson(req);
+      const apply = Boolean(body.apply);
+      const target = body.target && body.target !== 'all' ? body.target : 'all';
+      const uninstall = body.target
+        ? uninstallTarget(body.target, { apply })
+        : uninstallAll({ apply });
+      const result = cleanup({
+        target,
+        keep: body.keep,
+        kinds: Array.isArray(body.kinds) && body.kinds.length ? body.kinds : undefined,
+        apply,
+      });
+      const payload = { apply, target, uninstall, cleanup: result };
+      if (apply) {
+        audit('cleanup', { target, freedBytes: result.totals.freedBytes, failed: result.totals.failed });
+        
+        sendJson(res, payload);
+        setTimeout(() => { try { onExit && onExit(); } catch { } }, 800);
+        return;
+      }
+      return sendJson(res, payload);
     }
     if (pathname === '/api/gate' && method === 'GET') return sendJson(res, qualityGate());
     if (pathname === '/api/manifest' && method === 'GET') {

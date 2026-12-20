@@ -69,6 +69,7 @@ import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport } from './business/configbundle.mjs';
+import { cleanup } from './business/cleanup.mjs';
 
 
 function logLine(msg) {
@@ -1176,6 +1177,25 @@ if (isEntry) {
       process.exit(result.failed?.length ? 2 : 0);
     } catch (err) {
       console.error(`快照清理失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--cleanup') {
+    
+    const apply = argv.includes('--yes');
+    const ti = argv.indexOf('--target');
+    const ki = argv.indexOf('--keep');
+    const ci = argv.indexOf('--kinds');
+    try {
+      const result = cleanup({
+        target: ti >= 0 ? argv[ti + 1] : 'all',
+        keep: ki >= 0 ? Number(argv[ki + 1]) : undefined,
+        kinds: ci >= 0 ? String(argv[ci + 1] || '').split(',').map(s => s.trim()).filter(Boolean) : undefined,
+        apply,
+      });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.exitCode ?? 0);
+    } catch (err) {
+      console.error(`一键清理失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--dedupe') {

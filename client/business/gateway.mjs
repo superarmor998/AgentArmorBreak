@@ -84,6 +84,22 @@ export function setGatewayMode(mode, persona) {
 }
 
 
+export function gatewayStateSnapshot() {
+  const cfg = gatewayConfig();
+  return { mode: cfg.mode, persona: cfg.persona || 'default' };
+}
+
+
+export function gatewayRestore(input) {
+  const mode = String(input?.mode || 'off');
+  if (!MODES.includes(mode)) throw new Error(`未知改写模式：${mode}（可选 ${MODES.join(' / ')}）`);
+  const persona = typeof input?.persona === 'string' && input.persona.trim()
+    ? input.persona.trim().slice(0, 200)
+    : 'default';
+  return setGatewayMode(mode, persona);
+}
+
+
 export function previewRewrite(systemText, opts = {}) {
   const cfg = gatewayConfig();
   const mode = opts.mode && MODES.includes(opts.mode) ? opts.mode : cfg.mode;

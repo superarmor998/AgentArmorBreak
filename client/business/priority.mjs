@@ -176,3 +176,39 @@ export function priorityAll() {
     }),
   };
 }
+
+
+export function priorityStateSnapshot() {
+  const cfg = readConfig();
+  const overrides = {};
+  for (const [tid, bucket] of Object.entries(cfg.overrides || {})) {
+    if (!bucket || typeof bucket !== 'object') continue;
+    const layers = {};
+    for (const [layerId, value] of Object.entries(bucket)) {
+      if (Number.isInteger(value)) layers[layerId] = value;
+    }
+    if (Object.keys(layers).length) overrides[tid] = layers;
+  }
+  return { overrides };
+}
+
+
+export function priorityRestore(input) {
+  const overrides = {};
+  for (const [tid, bucket] of Object.entries(input?.overrides || {})) {
+    const target = targetById(tid);
+    const knownLayers = new Set(target.layers.map(item => item.id));
+    if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) throw new Error(`priority.${tid} 必须是对象`);
+    const layers = {};
+    for (const [layerId, value] of Object.entries(bucket)) {
+      if (!knownLayers.has(layerId)) throw new Error(`priority.${tid} 含未知层：${layerId}`);
+      const num = Number(value);
+      if (!Number.isInteger(num)) throw new Error(`priority.${tid}.${layerId} 必须是整数`);
+      if (num < MIN || num > MAX) throw new Error(`priority.${tid}.${layerId} 超出范围：${MIN} ~ ${MAX}`);
+      layers[layerId] = num;
+    }
+    if (Object.keys(layers).length) overrides[tid] = layers;
+  }
+  writeConfig({ overrides, updatedAt: new Date().toISOString() });
+  return { overrides };
+}

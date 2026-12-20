@@ -456,6 +456,75 @@
     }
   }
 
+  
+  function cleanupLog(text) {
+    const node = $('cleanup-log');
+    if (node) node.textContent = text;
+  }
+
+  function cleanupAppend(line) {
+    const node = $('cleanup-log');
+    if (!node) return;
+    node.textContent = (node.textContent === '初始化中…' ? '' : node.textContent) + line + '\n';
+    node.scrollTop = node.scrollHeight;
+  }
+
+  function fmtCleanupResult(result) {
+    const lines = [];
+    const c = result.cleanup || {};
+    lines.push(`目标：${result.target || 'all'}`);
+    lines.push(`释放空间：${((c.totals && c.totals.freedBytes || 0) / 1024).toFixed(1)} KB`);
+    lines.push(`失败项：${(c.totals && c.totals.failed || 0)}`);
+    const steps = c.steps || {};
+    for (const [kind, label] of [['residue', '残留清扫'], ['backups', '备份裁剪/去重'], ['snapshots', '快照裁剪'], ['secret', '秘密隔离']]) {
+      const s = steps[kind];
+      if (!s) continue;
+      if (s.error) lines.push(`  ${label}：异常 ${s.error}`);
+      else lines.push(`  ${label}：${s.ok ? '完成' : '有失败'}`);
+    }
+    const u = result.uninstall || {};
+    if (u.success !== undefined) lines.push(`还原：${u.success ? '完成' : '未完成（见明细）'}`);
+    return lines.join('\n');
+  }
+
+  async function maintCleanup() {
+    const modal = $('cleanup-modal');
+    const confirmBtn = $('cleanup-confirm');
+    const closeBtn = $('cleanup-close');
+    const note = $('cleanup-note');
+    if (!modal) return toast('清理窗口组件缺失', true);
+
+    cleanupLog('初始化中…');
+    if (note) note.textContent = '确认后执行：还原受管内容 + 清扫残留/备份/快照/秘密隔离，完成后自动退出控制台与程序。';
+    if (confirmBtn) confirmBtn.hidden = false;
+    modal.hidden = false;
+
+    const doCleanup = async () => {
+      if (confirmBtn) confirmBtn.hidden = true;
+      if (closeBtn) closeBtn.hidden = true;
+      if (note) note.textContent = '正在清理还原，请勿关闭窗口…';
+      cleanupAppend('开始执行一键清理还原…');
+      setBusy($('maint-cleanup'), true);
+      try {
+        const result = await post('/cleanup', { apply: true, target: 'all' });
+        cleanupAppend('清理完成，结果如下：');
+        cleanupAppend(fmtCleanupResult(result));
+        if (note) note.textContent = '清理还原完成，程序即将自动退出…';
+        cleanupAppend('\n程序即将退出（约 1 秒后自动关闭）。');
+        
+      } catch (error) {
+        cleanupAppend(`执行失败：${error.message}`);
+        if (note) note.textContent = '清理失败，程序未退出。';
+        if (closeBtn) closeBtn.hidden = false;
+        setBusy($('maint-cleanup'), false);
+      }
+    };
+
+    confirmBtn.onclick = doCleanup;
+    closeBtn.onclick = () => { modal.hidden = true; };
+    modal.onclick = (event) => { if (event.target === modal && !confirmBtn.hidden) modal.hidden = true; };
+  }
+
   async function maintPackList() {
     setBusy($('maint-pack-list'), true);
     try {
@@ -1995,6 +2064,7 @@
       ['maint-secret-deep', maintSecretDeep],
       ['maint-defense', maintDefense],
       ['maint-config-template', maintConfigTemplate],
+      ['maint-cleanup', maintCleanup],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],
       ['maint-pack-transactions-export', maintPackTransactionsExport],

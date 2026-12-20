@@ -101,6 +101,39 @@ export function setWashMode(targetId, mode, opts = {}) {
 }
 
 
+export function identityStateSnapshot() {
+  const cfg = readConfig();
+  const targets = {};
+  for (const [tid, saved] of Object.entries(cfg || {})) {
+    if (!saved || typeof saved !== 'object' || !WASH_MODES.includes(saved.mode)) continue;
+    if (saved.mode === 'off' && !saved.clearOptionalContext) continue;
+    targets[tid] = { mode: saved.mode, clearOptionalContext: Boolean(saved.clearOptionalContext) };
+  }
+  return { targets };
+}
+
+
+export function identityRestore(input) {
+  const targets = {};
+  for (const [tid, entry] of Object.entries(input?.targets || {})) {
+    const meta = targetById(tid);
+    if (!meta) throw new Error(`身份清洗含未知目标：${tid}`);
+    if (!entry || typeof entry !== 'object') throw new Error(`identity.${tid} 必须是对象`);
+    if (!WASH_MODES.includes(entry.mode)) throw new Error(`identity.${tid}.mode 非法（可选 ${WASH_MODES.join(' / ')}）`);
+    targets[tid] = { mode: entry.mode, clearOptionalContext: Boolean(entry.clearOptionalContext) };
+  }
+  const cfg = readConfig();
+  for (const tid of Object.keys(cfg || {})) {
+    if (!targets[tid]) delete cfg[tid];
+  }
+  for (const [tid, entry] of Object.entries(targets)) {
+    cfg[tid] = { mode: entry.mode, clearOptionalContext: entry.clearOptionalContext, updatedAt: new Date().toISOString() };
+  }
+  writeConfig(cfg);
+  return { targets };
+}
+
+
 
 export function previewWash(targetId = 'dsh', opts = {}) {
   const target = targetById(targetId);
