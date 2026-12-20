@@ -67,6 +67,33 @@ export function clearBoost(targetId) {
 }
 
 
+export function boostStateSnapshot() {
+  let targets = {};
+  try {
+    const raw = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    for (const [id, entry] of Object.entries(raw?.targets || {})) {
+      if (entry && entry.enabled === true) targets[id] = { enabled: true };
+    }
+  } catch { }
+  return { targets };
+}
+
+
+
+export function boostRestore(snapshot) {
+  const next = { targets: {} };
+  const targets = snapshot && typeof snapshot === 'object' ? (snapshot.targets || {}) : {};
+  for (const [id, entry] of Object.entries(targets)) {
+    if (entry && entry.enabled === true) next.targets[id] = { enabled: true, at: new Date().toISOString() };
+  }
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  const temp = `${STATE_FILE}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, STATE_FILE);
+  return boostStateSnapshot();
+}
+
+
 function applyBoostToBlock(block) {
   const base = block.replace(BOOST_STRIP_RE, '');
   const endIdx = base.lastIndexOf(WBPS_END);

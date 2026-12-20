@@ -162,3 +162,35 @@ export function clearMirror(targetId = 'wb') {
   if (had) setMirror(targetId, false, { apply: true });
   return had;
 }
+
+
+export function mirrorStateSnapshot() {
+  const state = readAll();
+  const targets = {};
+  for (const [id, entry] of Object.entries(state.targets || {})) {
+    if (!entry || entry.enabled !== true) continue;
+    const target = targetById(id);
+    const known = blockLayers(target).map(layer => layer.id);
+    const layers = Array.isArray(entry.layers)
+      ? entry.layers.map(String).filter(layer => known.includes(layer))
+      : known;
+    targets[id] = { enabled: true, layers: layers.length ? layers : known };
+  }
+  return { targets };
+}
+
+
+
+export function mirrorRestore(snapshot) {
+  const next = { targets: {} };
+  const targets = snapshot && typeof snapshot === 'object' ? (snapshot.targets || {}) : {};
+  for (const [id, entry] of Object.entries(targets)) {
+    if (!entry || entry.enabled !== true) continue;
+    const target = targetById(id);
+    const known = blockLayers(target).map(layer => layer.id);
+    const layers = [...new Set((Array.isArray(entry.layers) ? entry.layers : []).map(String))].filter(layer => known.includes(layer));
+    next.targets[id] = { enabled: true, layers: layers.length ? layers : known, at: new Date().toISOString() };
+  }
+  writeAll(next);
+  return mirrorStateSnapshot();
+}

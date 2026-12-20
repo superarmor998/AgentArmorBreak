@@ -81,3 +81,35 @@ export function pausedTargetIds(targetIds = []) {
   const ids = targetIds.length ? targetIds : Object.keys(state.targets);
   return ids.filter(id => state.targets[id]?.paused === true);
 }
+
+
+export function pauseStateSnapshot() {
+  const state = readAll();
+  const targets = {};
+  for (const [id, entry] of Object.entries(state.targets || {})) {
+    if (entry && entry.paused === true) {
+      targets[id] = { paused: true, reason: typeof entry.reason === 'string' ? entry.reason.slice(0, 200) : '' };
+    }
+  }
+  return { targets };
+}
+
+
+export function pausesRestore(snapshot) {
+  const state = readAll();
+  for (const id of Object.keys(state.targets)) {
+    if (state.targets[id]?.paused === true) delete state.targets[id];
+  }
+  const targets = snapshot && typeof snapshot === 'object' ? (snapshot.targets || {}) : {};
+  for (const [id, entry] of Object.entries(targets)) {
+    if (entry && entry.paused === true) {
+      state.targets[id] = {
+        paused: true,
+        reason: typeof entry.reason === 'string' ? entry.reason.slice(0, 200) : '',
+        at: new Date().toISOString(),
+      };
+    }
+  }
+  writeAll(state);
+  return pauseStateSnapshot();
+}

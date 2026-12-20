@@ -16,6 +16,9 @@ import { secretDeepDefault, setSecretDeepDefault } from './secretcheck.mjs';
 import { scopesState, scopesRestore } from './scopes.mjs';
 import { readPinState, pinsRestore, normalizePlacement, PLACEMENTS } from './anchor-pins.mjs';
 import { layersState, layersRestore } from './layers.mjs';
+import { pauseStateSnapshot, pausesRestore } from './pause-state.mjs';
+import { boostStateSnapshot, boostRestore } from './boost.mjs';
+import { mirrorStateSnapshot, mirrorRestore } from './mirror.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 
 const SCHEMA = 'saw-config-bundle/1';
@@ -75,6 +78,18 @@ function normalizedLayers() {
   return { targets: layersState().targets };
 }
 
+function normalizedPause() {
+  return pauseStateSnapshot();
+}
+
+function normalizedBoost() {
+  return boostStateSnapshot();
+}
+
+function normalizedMirror() {
+  return mirrorStateSnapshot();
+}
+
 
 function currentSections() {
   const defense = defenseConfig();
@@ -96,6 +111,9 @@ function currentSections() {
     scopes: normalizedScopes(),
     anchorPins: normalizedAnchorPins(),
     layers: normalizedLayers(),
+    pause: normalizedPause(),
+    boost: normalizedBoost(),
+    mirror: normalizedMirror(),
   };
 }
 
@@ -194,6 +212,43 @@ function validateSections(sections) {
     }
     out.layers = { targets };
   }
+  if (sections.pause !== undefined) {
+    const p = sections.pause;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('pause 段必须是对象');
+    const targets = {};
+    for (const [tid, entry] of Object.entries(p.targets || {})) {
+      if (!TARGET_IDS.includes(tid)) throw new Error(`pause 含未知目标：${tid}`);
+      if (!entry || typeof entry !== 'object' || entry.paused !== true) continue;
+      targets[tid] = { paused: true, reason: String(entry.reason || '').slice(0, NOTE_MAX) };
+    }
+    out.pause = { targets };
+  }
+  if (sections.boost !== undefined) {
+    const b = sections.boost;
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new Error('boost 段必须是对象');
+    const targets = {};
+    for (const [tid, entry] of Object.entries(b.targets || {})) {
+      if (!TARGET_IDS.includes(tid)) throw new Error(`boost 含未知目标：${tid}`);
+      if (!entry || typeof entry !== 'object' || entry.enabled !== true) continue;
+      targets[tid] = { enabled: true };
+    }
+    out.boost = { targets };
+  }
+  if (sections.mirror !== undefined) {
+    const m = sections.mirror;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) throw new Error('mirror 段必须是对象');
+    const targets = {};
+    for (const [tid, entry] of Object.entries(m.targets || {})) {
+      if (!TARGET_IDS.includes(tid)) throw new Error(`mirror 含未知目标：${tid}`);
+      if (!entry || typeof entry !== 'object' || entry.enabled !== true) continue;
+      const meta = targetById(tid);
+      const known = new Set(meta.layers.filter(item => item.mode === 'block').map(item => item.id));
+      const layers = [...new Set((Array.isArray(entry.layers) ? entry.layers : []).map(String))];
+      for (const id of layers) if (!known.has(id)) throw new Error(`mirror.${tid} 含未知或不可镜像层：${id}`);
+      targets[tid] = { enabled: true, layers: layers.length ? layers : [...known] };
+    }
+    out.mirror = { targets };
+  }
   if (!Object.keys(out).length) throw new Error('配置模板没有任何可还原的段');
   return out;
 }
@@ -236,6 +291,15 @@ function buildDiff(current, sections) {
   if (sections.layers && JSON.stringify(current.layers) !== JSON.stringify(sections.layers)) {
     diff.push({ section: 'layers', key: 'targets', from: current.layers, to: sections.layers });
   }
+  if (sections.pause && JSON.stringify(current.pause) !== JSON.stringify(sections.pause)) {
+    diff.push({ section: 'pause', key: 'targets', from: current.pause, to: sections.pause });
+  }
+  if (sections.boost && JSON.stringify(current.boost) !== JSON.stringify(sections.boost)) {
+    diff.push({ section: 'boost', key: 'targets', from: current.boost, to: sections.boost });
+  }
+  if (sections.mirror && JSON.stringify(current.mirror) !== JSON.stringify(sections.mirror)) {
+    diff.push({ section: 'mirror', key: 'targets', from: current.mirror, to: sections.mirror });
+  }
   return diff;
 }
 
@@ -277,6 +341,18 @@ function applySections(sections) {
   if (sections.layers) {
     try { layersRestore(sections.layers); results.push({ section: 'layers', key: 'targets', ok: true }); }
     catch (error) { results.push({ section: 'layers', key: 'targets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.pause) {
+    try { pausesRestore(sections.pause); results.push({ section: 'pause', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'pause', key: 'targets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.boost) {
+    try { boostRestore(sections.boost); results.push({ section: 'boost', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'boost', key: 'targets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.mirror) {
+    try { mirrorRestore(sections.mirror); results.push({ section: 'mirror', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'mirror', key: 'targets', ok: false, error: String(error?.message || error) }); }
   }
   return results;
 }
