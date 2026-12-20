@@ -92,3 +92,22 @@ export function dropPins(targetId = 'wb') {
   writePinState(state);
   return had;
 }
+
+export function pinsRestore(input) {
+  const state = { targets: {} };
+  for (const [tid, bucket] of Object.entries(input?.targets || {})) {
+    const overrides = {};
+    for (const [rel, meta] of Object.entries(bucket?.overrides || {})) {
+      if (!rel || typeof rel !== 'string') continue;
+      overrides[rel] = {
+        placement: normalizePlacement(meta?.placement),
+        line: Number.isFinite(meta?.line) ? meta.line : null,
+        at: meta?.at || new Date().toISOString(),
+        source: meta?.source || 'manual',
+      };
+    }
+    if (Object.keys(overrides).length) state.targets[tid] = { overrides };
+  }
+  writePinState(state);
+  return { targets: state.targets };
+}

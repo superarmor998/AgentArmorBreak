@@ -739,12 +739,20 @@
       const d = sections.defense || {};
       const r = sections.recoveryPolicy || {};
       const s = sections.secretDeep || {};
+      const sc = sections.scopes || {};
+      const ap = sections.anchorPins || {};
+      const ly = sections.layers || {};
       const rules = Object.entries(d.ruleActions || {}).map(([id, action]) => `${id}:${action}`).join('、') || '无覆盖';
+      const scopeCount = Object.keys(sc.scopes || {}).length;
+      const pinCount = Object.values(ap.targets || {}).reduce((n, b) => n + Object.keys(b?.overrides || {}).length, 0);
+      const layerCount = Object.values(ly.targets || {}).reduce((n, e) => n + (e?.disabled?.length || 0), 0);
       const lines = [
-        '配置模板（防御 / 恢复策略 / 深扫默认）：',
+        '配置模板（防御 / 恢复策略 / 深扫默认 / 作用域 / 锚点 / 分层）：',
         `防御：策略 ${d.policy}，扫描上限 ${d.maxScanChars} 字符，规则覆盖 ${rules}`,
         `恢复归档策略：保留 ${r.keepBatches} 批，总量上限 ${fmtBytes(r.maxBytes || 0)}`,
         `个人层深扫默认：${s.deepDefault ? '开' : '关'}`,
+        `作用域：${scopeCount} 个预设${sc.active ? `，当前 ${sc.active}` : '，未启用'}`,
+        `锚点覆盖：${pinCount} 条；分层停用：${layerCount} 条`,
         `模板 SHA-256：${bundle.sha256}`,
       ];
       maintOut(lines.join('\n'));

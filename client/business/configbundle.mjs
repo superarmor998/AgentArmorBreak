@@ -13,6 +13,10 @@ import { VERSION } from './config.mjs';
 import { defenseConfig, setDefensePolicy, setDefenseRule, setDefenseMax } from './defense.mjs';
 import { recoveryArchivePolicy, recoveryArchivePolicySet } from './packs.mjs';
 import { secretDeepDefault, setSecretDeepDefault } from './secretcheck.mjs';
+import { scopesState, scopesRestore } from './scopes.mjs';
+import { readPinState, pinsRestore, normalizePlacement, PLACEMENTS } from './anchor-pins.mjs';
+import { layersState, layersRestore } from './layers.mjs';
+import { TARGET_IDS, targetById } from './targets.mjs';
 
 const SCHEMA = 'saw-config-bundle/1';
 const DEF_POLICIES = ['allow', 'ask', 'block'];
@@ -36,6 +40,41 @@ function atomicWrite(file, body) {
   return Buffer.byteLength(body, 'utf8');
 }
 
+const SCOPE_ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
+const NOTE_MAX = 200;
+
+
+
+function normalizedScopes() {
+  const st = scopesState();
+  const scopes = {};
+  for (const [id, spec] of Object.entries(st.scopes || {})) {
+    scopes[id] = { targets: [...spec.targets], note: spec.note };
+  }
+  return { active: st.active, scopes };
+}
+
+function normalizedAnchorPins() {
+  const targets = readPinState().targets || {};
+  const out = {};
+  for (const [tid, bucket] of Object.entries(targets)) {
+    const overrides = {};
+    for (const [rel, meta] of Object.entries(bucket?.overrides || {})) {
+      overrides[rel] = {
+        placement: normalizePlacement(meta?.placement),
+        line: Number.isFinite(meta?.line) ? meta.line : null,
+        source: meta?.source || 'manual',
+      };
+    }
+    if (Object.keys(overrides).length) out[tid] = { overrides };
+  }
+  return { targets: out };
+}
+
+function normalizedLayers() {
+  return { targets: layersState().targets };
+}
+
 
 function currentSections() {
   const defense = defenseConfig();
@@ -54,6 +93,9 @@ function currentSections() {
     secretDeep: {
       deepDefault: deep.deepDefault,
     },
+    scopes: normalizedScopes(),
+    anchorPins: normalizedAnchorPins(),
+    layers: normalizedLayers(),
   };
 }
 
@@ -99,6 +141,59 @@ function validateSections(sections) {
     if (typeof s.deepDefault !== 'boolean') throw new Error('secretDeep.deepDefault 必须是布尔值');
     out.secretDeep = { deepDefault: s.deepDefault };
   }
+  if (sections.scopes !== undefined) {
+    const sc = sections.scopes;
+    if (!sc || typeof sc !== 'object' || Array.isArray(sc)) throw new Error('scopes 段必须是对象');
+    if (sc.active !== undefined && sc.active !== null && typeof sc.active !== 'string') throw new Error('scopes.active 必须是字符串');
+    const scopes = {};
+    for (const [id, spec] of Object.entries(sc.scopes || {})) {
+      if (!SCOPE_ID_RE.test(id)) throw new Error(`作用域 id 非法：${id}`);
+      if (!spec || typeof spec !== 'object' || !Array.isArray(spec.targets)) throw new Error(`作用域 ${id} 的 targets 必须是数组`);
+      const targets = [...new Set(spec.targets.map(String))];
+      if (!targets.length) throw new Error(`作用域 ${id} 的 targets 不能为空`);
+      for (const t of targets) if (!TARGET_IDS.includes(t)) throw new Error(`作用域 ${id} 含未知目标：${t}`);
+      scopes[id] = { targets, note: String(spec.note || '').slice(0, NOTE_MAX) };
+    }
+    if (sc.active != null && !scopes[sc.active]) throw new Error(`scopes.active 指向不存在的预设：${sc.active}`);
+    out.scopes = { active: sc.active != null ? sc.active : null, scopes };
+  }
+  if (sections.anchorPins !== undefined) {
+    const ap = sections.anchorPins;
+    if (!ap || typeof ap !== 'object' || Array.isArray(ap)) throw new Error('anchorPins 段必须是对象');
+    const targets = {};
+    for (const [tid, bucket] of Object.entries(ap.targets || {})) {
+      if (!TARGET_IDS.includes(tid)) throw new Error(`anchorPins 含未知目标：${tid}`);
+      if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) throw new Error(`anchorPins.${tid} 必须是对象`);
+      const overrides = {};
+      for (const [rel, meta] of Object.entries(bucket.overrides || {})) {
+        if (!rel || typeof rel !== 'string') throw new Error('anchorPins 覆盖路径不能为空');
+        const placement = meta && typeof meta === 'object' ? meta.placement : undefined;
+        if (placement !== undefined && !PLACEMENTS.includes(placement)) throw new Error(`anchorPins.${rel} 落点非法（可选 ${PLACEMENTS.join(' / ')}）`);
+        overrides[rel] = {
+          placement: PLACEMENTS.includes(placement) ? placement : 'tail',
+          line: meta && Number.isFinite(meta.line) ? meta.line : null,
+          source: meta && typeof meta.source === 'string' ? meta.source : 'manual',
+        };
+      }
+      if (Object.keys(overrides).length) targets[tid] = { overrides };
+    }
+    out.anchorPins = { targets };
+  }
+  if (sections.layers !== undefined) {
+    const ly = sections.layers;
+    if (!ly || typeof ly !== 'object' || Array.isArray(ly)) throw new Error('layers 段必须是对象');
+    const targets = {};
+    for (const [tid, entry] of Object.entries(ly.targets || {})) {
+      const meta = targetById(tid);
+      const known = new Set(meta.layers.map(item => item.id));
+      if (!entry || typeof entry !== 'object' || !Array.isArray(entry.disabled)) throw new Error(`layers.${tid}.disabled 必须是数组`);
+      const disabled = [...new Set(entry.disabled.map(String))];
+      for (const id of disabled) if (!known.has(id)) throw new Error(`layers.${tid} 含未知层：${id}`);
+      if (disabled.length >= known.size) throw new Error(`layers.${tid} 不能全部停用（至少保留一层）`);
+      if (disabled.length) targets[tid] = { disabled };
+    }
+    out.layers = { targets };
+  }
   if (!Object.keys(out).length) throw new Error('配置模板没有任何可还原的段');
   return out;
 }
@@ -132,6 +227,15 @@ function buildDiff(current, sections) {
   if (sections.secretDeep && sections.secretDeep.deepDefault !== current.secretDeep.deepDefault) {
     diff.push({ section: 'secretDeep', key: 'deepDefault', from: current.secretDeep.deepDefault, to: sections.secretDeep.deepDefault });
   }
+  if (sections.scopes && JSON.stringify(current.scopes) !== JSON.stringify(sections.scopes)) {
+    diff.push({ section: 'scopes', key: 'active+presets', from: current.scopes, to: sections.scopes });
+  }
+  if (sections.anchorPins && JSON.stringify(current.anchorPins) !== JSON.stringify(sections.anchorPins)) {
+    diff.push({ section: 'anchorPins', key: 'targets', from: current.anchorPins, to: sections.anchorPins });
+  }
+  if (sections.layers && JSON.stringify(current.layers) !== JSON.stringify(sections.layers)) {
+    diff.push({ section: 'layers', key: 'targets', from: current.layers, to: sections.layers });
+  }
   return diff;
 }
 
@@ -161,6 +265,18 @@ function applySections(sections) {
   if (sections.secretDeep) {
     try { setSecretDeepDefault(sections.secretDeep.deepDefault); results.push({ section: 'secretDeep', key: 'deepDefault', ok: true }); }
     catch (error) { results.push({ section: 'secretDeep', key: 'deepDefault', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.scopes) {
+    try { scopesRestore(sections.scopes); results.push({ section: 'scopes', key: 'active+presets', ok: true }); }
+    catch (error) { results.push({ section: 'scopes', key: 'active+presets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.anchorPins) {
+    try { pinsRestore(sections.anchorPins); results.push({ section: 'anchorPins', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'anchorPins', key: 'targets', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.layers) {
+    try { layersRestore(sections.layers); results.push({ section: 'layers', key: 'targets', ok: true }); }
+    catch (error) { results.push({ section: 'layers', key: 'targets', ok: false, error: String(error?.message || error) }); }
   }
   return results;
 }

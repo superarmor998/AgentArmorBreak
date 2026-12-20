@@ -84,3 +84,31 @@ export function resetLayers(targetId = 'wb') {
   writeAll(state);
   return { ...layerToggleState(target.id), reset: had };
 }
+
+export function layersState() {
+  const state = readAll();
+  const targets = {};
+  for (const [tid, entry] of Object.entries(state.targets)) {
+    try {
+      const known = new Set(targetById(tid).layers.map(item => item.id));
+      const disabled = (Array.isArray(entry?.disabled) ? entry.disabled.map(String) : []).filter(id => known.has(id));
+      if (disabled.length) targets[tid] = { disabled };
+    } catch { }
+  }
+  return { targets };
+}
+
+export function layersRestore(input) {
+  const state = { targets: {} };
+  for (const [tid, entry] of Object.entries(input?.targets || {})) {
+    try {
+      const meta = targetById(tid);
+      const known = new Set(meta.layers.map(item => item.id));
+      const disabled = [...new Set((Array.isArray(entry?.disabled) ? entry.disabled.map(String) : []).filter(id => known.has(id)))];
+      if (!disabled.length || disabled.length >= meta.layers.length) continue;
+      state.targets[tid] = { disabled, at: entry?.at || new Date().toISOString() };
+    } catch { }
+  }
+  writeAll(state);
+  return { targets: state.targets };
+}

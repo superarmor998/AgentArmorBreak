@@ -131,3 +131,24 @@ export function assertTargetInScope(targetId) {
   }
   return target;
 }
+
+export function scopesState() {
+  const state = readAll();
+  return {
+    active: state.active,
+    scopes: state.scopes,
+    updatedAt: state.updatedAt,
+  };
+}
+
+export function scopesRestore(input) {
+  const state = { active: null, scopes: {} };
+  for (const [id, spec] of Object.entries(input?.scopes || {})) {
+    const name = validId(id);
+    const targets = cleanTargets(spec?.targets);
+    state.scopes[name] = { targets, note: String(spec?.note || '').slice(0, NOTE_MAX), at: spec?.at || new Date().toISOString() };
+  }
+  if (input?.active && state.scopes[input.active]) state.active = input.active;
+  writeAll(state);
+  return { active: state.active, scopes: state.scopes, updatedAt: state.updatedAt };
+}
