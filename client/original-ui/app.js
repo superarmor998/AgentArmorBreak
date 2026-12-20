@@ -731,6 +731,69 @@
     }
   }
 
+  async function maintConfigTemplate() {
+    setBusy($('maint-config-template'), true);
+    try {
+      const bundle = await api('/config');
+      const sections = bundle.sections || {};
+      const d = sections.defense || {};
+      const r = sections.recoveryPolicy || {};
+      const s = sections.secretDeep || {};
+      const rules = Object.entries(d.ruleActions || {}).map(([id, action]) => `${id}:${action}`).join('、') || '无覆盖';
+      const lines = [
+        '配置模板（防御 / 恢复策略 / 深扫默认）：',
+        `防御：策略 ${d.policy}，扫描上限 ${d.maxScanChars} 字符，规则覆盖 ${rules}`,
+        `恢复归档策略：保留 ${r.keepBatches} 批，总量上限 ${fmtBytes(r.maxBytes || 0)}`,
+        `个人层深扫默认：${s.deepDefault ? '开' : '关'}`,
+        `模板 SHA-256：${bundle.sha256}`,
+      ];
+      maintOut(lines.join('\n'));
+      const choice = await confirmDialog({
+        title: '配置模板',
+        message: '导出 = 下载一份签名 JSON 模板；导入 = 粘贴模板 JSON，先演练比对再确认实写还原。',
+        confirmText: '导出',
+        cancelText: '导入',
+      });
+      if (choice) {
+        window.SA.download('agentarmorbreak-config.json', JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8');
+        maintOut(`${lines.join('\n')}\n\n已下载配置模板 JSON。`);
+        return;
+      }
+      const pasted = await promptDialog({
+        title: '导入配置模板',
+        message: '粘贴模板 JSON 全文（将先演练显示差异，再确认实写）：',
+        confirmText: '演练比对',
+      });
+      if (pasted === null || !pasted) return;
+      let dry;
+      try {
+        dry = await post('/config', { action: 'import', bundle: pasted });
+      } catch (error) {
+        maintOut(`模板校验失败：${error.message}`);
+        return;
+      }
+      const diffLines = (dry.diff || []).map(item => `  ${item.section}.${item.key}：${JSON.stringify(item.from)} → ${JSON.stringify(item.to)}`);
+      if (!diffLines.length) {
+        maintOut('模板与当前配置一致，无需变更。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '实写还原？',
+        message: `将应用 ${dry.diff.length} 处变更：\n${diffLines.join('\n')}`,
+        confirmText: '实写',
+        danger: true,
+      });
+      if (!ok) return;
+      const done = await post('/config', { action: 'import', bundle: pasted, apply: true });
+      const bad = (done.applied || []).filter(item => !item.ok);
+      maintOut(bad.length
+        ? `部分段还原失败：${bad.map(item => `${item.section}.${item.key}：${item.error}`).join('；')}`
+        : `已还原 ${done.applied.length} 段配置。`);
+    } finally {
+      setBusy($('maint-config-template'), false);
+    }
+  }
+
   async function maintPackApply() {
     setBusy($('maint-pack-apply'), true);
     try {
@@ -1914,6 +1977,7 @@
       ['maint-secret-clean', maintSecretClean],
       ['maint-secret-deep', maintSecretDeep],
       ['maint-defense', maintDefense],
+      ['maint-config-template', maintConfigTemplate],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],
       ['maint-pack-transactions-export', maintPackTransactionsExport],

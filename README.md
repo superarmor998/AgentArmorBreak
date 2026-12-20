@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.27.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.27.0/AgentArmorBreak-v1.27.0.exe) |
-| 体积 | 94,473,888 字节（90.1 MB） |
-| SHA-256 | `c8d00789b58864ebb3c3d8db09af4309464c02969c00ba86495e37a6dc9aabe3` |
+| 文件 | [`AgentArmorBreak-v1.28.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.28.0/AgentArmorBreak-v1.28.0.exe) |
+| 体积 | 94,493,344 字节（90.1 MB） |
+| SHA-256 | `bfdacfcf63e3b26f054de7183593cfbacd3aa45be099e4b3b20ec6a70c74e848` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.27.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.28.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -293,6 +293,8 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧾 **事务筛选与崩溃恢复** | `--pack transactions [条数] [--status all\|success\|failed\|unresolved] [--action apply\|rollback\|recovery] [--id 包id] [--target wb]` 组合筛选；`--pack transactions-export <文件>` 导出带筛选条件、恢复状态与 SHA-256 的记录。切换前持久化原字节检查点；崩溃后由 `--status`、包操作或控制台启动自动恢复，也可 `--pack recovery [--yes]` 手动演练/恢复。只恢复本次切换，不删除已保存的包；非法路径/损坏恢复点拒绝写入 |
 | 🎯 **命名作用域** | `--scope save <id> --targets wb,dsh` 保存目标白名单，`--scope use <id>` 启用、`--scope off` 关闭；启用后白名单外目标在演练与实写前都拦截，提示词包与强化段同受约束，还原始终放行；空白名单不保存、不启用 |
 | 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
+| 🧾 **配置模板** | `--config export [--out 文件]` 把防御策略 / 规则覆盖 / 扫描上限、恢复归档策略、深扫默认三组安全配置打包成带 SHA-256 的签名 bundle；`--config import --in 文件 [--yes]` 先校验再演练显示差异，确认后逐段还原，坏包直接拒绝不半途落盘；控制台可一键下载模板或粘贴模板 JSON 演练 / 实写 |
+| 📇 **语料清单索引** | `--persona manifest` 盘点所有人设及历史版本的 path / source / sha256；`--split --out 目录` 按来源分文件导出时另写 `_index.json` 整体索引（每份文件的字节 / SHA-256 / 条数 + 合并摘要与索引自身 SHA-256），便于离线整包核对 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 
 ---

@@ -312,7 +312,31 @@ export function personaManifest(opts = {}) {
       exports.push({ source: src, path: file, bytes, sha256: one.sha256, count: one.count });
     }
     const merged = build(personas, null);
-    return { ...merged, split: true, exports };
+    
+    
+    const indexPayload = {
+      schema: 'saw-corpus-index/1',
+      product: 'AgentArmorBreak',
+      version: VERSION,
+      capturedAt: new Date().toISOString(),
+      files: exports.map(e => ({
+        source: e.source,
+        file: `corpus-${e.source}.json`,
+        bytes: e.bytes,
+        sha256: e.sha256,
+        count: e.count,
+      })),
+      merged: {
+        sha256: merged.sha256,
+        count: merged.count,
+        totalBytes: merged.totalBytes,
+        historyCount: merged.historyCount,
+      },
+    };
+    const indexSha256 = crypto.createHash('sha256').update(JSON.stringify(indexPayload), 'utf8').digest('hex');
+    const indexPath = path.join(exportDir, '_index.json');
+    const indexBytes = atomicExport(indexPath, `${JSON.stringify({ ...indexPayload, sha256: indexSha256 }, null, 2)}\n`);
+    return { ...merged, split: true, exports, index: { path: indexPath, bytes: indexBytes, sha256: indexSha256 } };
   }
 
   const result = build(personas, sourceFilter);

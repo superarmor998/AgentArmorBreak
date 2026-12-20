@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.27.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.27.0/AgentArmorBreak-v1.27.0.exe) |
-| Size | 94,473,888 bytes (90.1 MB) |
-| SHA-256 | `c8d00789b58864ebb3c3d8db09af4309464c02969c00ba86495e37a6dc9aabe3` |
+| File | [`AgentArmorBreak-v1.28.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.28.0/AgentArmorBreak-v1.28.0.exe) |
+| Size | 94,493,344 bytes (90.1 MB) |
+| SHA-256 | `bfdacfcf63e3b26f054de7183593cfbacd3aa45be099e4b3b20ec6a70c74e848` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.27.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.28.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -241,6 +241,8 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧾 **Transaction filters and crash recovery** | `--pack transactions [count] [--status all\|success\|failed\|unresolved] [--action apply\|rollback\|recovery] [--id pack-id] [--target wb]` filters by several dimensions; `--pack transactions-export <file>` exports selected records, recovery status and an SHA-256 digest. Original bytes are checkpointed before each real switch. An interrupted switch is recovered by `--status`, the next pack command or console launch; `--pack recovery [--yes]` also supports a manual dry run / recovery. Recovery restores only the interrupted switch and keeps saved packs; malformed paths or checkpoints are rejected without writes |
 | 🎯 **Named scopes** | `--scope save <id> --targets wb,dsh` saves a target allowlist, `--scope use <id>` enables it and `--scope off` disables it; while enabled, dry runs and real writes outside the allowlist are rejected before touching files, including prompt packs and boost, while restore stays available; an empty allowlist is never saved or enabled |
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
+| 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
+| 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 
 ---

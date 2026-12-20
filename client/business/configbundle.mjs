@@ -1,0 +1,224 @@
+
+
+
+
+
+
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+import { VERSION } from './config.mjs';
+import { defenseConfig, setDefensePolicy, setDefenseRule, setDefenseMax } from './defense.mjs';
+import { recoveryArchivePolicy, recoveryArchivePolicySet } from './packs.mjs';
+import { secretDeepDefault, setSecretDeepDefault } from './secretcheck.mjs';
+
+const SCHEMA = 'saw-config-bundle/1';
+const DEF_POLICIES = ['allow', 'ask', 'block'];
+const RULE_ACTIONS = ['allow', 'ask', 'block'];
+const MAX_SCAN_FLOOR = 64;
+const MAX_SCAN_CEIL = 2000000;
+const RECOVERY_KEEP_MIN = 1;
+const RECOVERY_KEEP_MAX = 50;
+const RECOVERY_BYTES_MIN = 1 * 1024 * 1024;
+const RECOVERY_BYTES_MAX = 512 * 1024 * 1024;
+
+function digest(obj) {
+  return crypto.createHash('sha256').update(JSON.stringify(obj), 'utf8').digest('hex');
+}
+
+function atomicWrite(file, body) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, body, 'utf8');
+  fs.renameSync(temp, file);
+  return Buffer.byteLength(body, 'utf8');
+}
+
+
+function currentSections() {
+  const defense = defenseConfig();
+  const recovery = recoveryArchivePolicy();
+  const deep = secretDeepDefault();
+  return {
+    defense: {
+      policy: defense.policy,
+      ruleActions: defense.ruleActions,
+      maxScanChars: defense.maxScanChars,
+    },
+    recoveryPolicy: {
+      keepBatches: recovery.keepBatches,
+      maxBytes: recovery.maxBytes,
+    },
+    secretDeep: {
+      deepDefault: deep.deepDefault,
+    },
+  };
+}
+
+
+function validateSections(sections) {
+  if (!sections || typeof sections !== 'object' || Array.isArray(sections)) {
+    throw new Error('配置模板缺少 sections');
+  }
+  const out = {};
+  if (sections.defense !== undefined) {
+    const d = sections.defense;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('defense 段必须是对象');
+    if (!DEF_POLICIES.includes(d.policy)) throw new Error(`defense.policy 非法（可选 ${DEF_POLICIES.join(' / ')}）`);
+    if (d.ruleActions !== undefined) {
+      if (!d.ruleActions || typeof d.ruleActions !== 'object' || Array.isArray(d.ruleActions)) {
+        throw new Error('defense.ruleActions 必须是对象');
+      }
+      const known = new Set(defenseConfig().rules);
+      for (const [id, action] of Object.entries(d.ruleActions)) {
+        if (!known.has(id)) throw new Error(`未知防御规则 id：${id}`);
+        if (!RULE_ACTIONS.includes(action)) throw new Error(`defense.ruleActions.${id} 动作非法（可选 ${RULE_ACTIONS.join(' / ')}）`);
+      }
+    }
+    if (!Number.isInteger(d.maxScanChars) || d.maxScanChars < MAX_SCAN_FLOOR || d.maxScanChars > MAX_SCAN_CEIL) {
+      throw new Error(`defense.maxScanChars 需为 ${MAX_SCAN_FLOOR}..${MAX_SCAN_CEIL} 的整数`);
+    }
+    out.defense = { policy: d.policy, ruleActions: { ...(d.ruleActions || {}) }, maxScanChars: d.maxScanChars };
+  }
+  if (sections.recoveryPolicy !== undefined) {
+    const r = sections.recoveryPolicy;
+    if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error('recoveryPolicy 段必须是对象');
+    if (!Number.isInteger(r.keepBatches) || r.keepBatches < RECOVERY_KEEP_MIN || r.keepBatches > RECOVERY_KEEP_MAX) {
+      throw new Error(`recoveryPolicy.keepBatches 需为 ${RECOVERY_KEEP_MIN}..${RECOVERY_KEEP_MAX} 的整数`);
+    }
+    if (!Number.isInteger(r.maxBytes) || r.maxBytes < RECOVERY_BYTES_MIN || r.maxBytes > RECOVERY_BYTES_MAX) {
+      throw new Error(`recoveryPolicy.maxBytes 需为 ${RECOVERY_BYTES_MIN}..${RECOVERY_BYTES_MAX} 的字节数`);
+    }
+    out.recoveryPolicy = { keepBatches: r.keepBatches, maxBytes: r.maxBytes };
+  }
+  if (sections.secretDeep !== undefined) {
+    const s = sections.secretDeep;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) throw new Error('secretDeep 段必须是对象');
+    if (typeof s.deepDefault !== 'boolean') throw new Error('secretDeep.deepDefault 必须是布尔值');
+    out.secretDeep = { deepDefault: s.deepDefault };
+  }
+  if (!Object.keys(out).length) throw new Error('配置模板没有任何可还原的段');
+  return out;
+}
+
+
+function buildDiff(current, sections) {
+  const diff = [];
+  if (sections.defense) {
+    const d = sections.defense;
+    if (d.policy !== current.defense.policy) {
+      diff.push({ section: 'defense', key: 'policy', from: current.defense.policy, to: d.policy });
+    }
+    const merged = { ...current.defense.ruleActions, ...d.ruleActions };
+    const ruleChanged = Object.keys(merged).some(id => (current.defense.ruleActions[id] || null) !== (d.ruleActions[id] || null));
+    if (ruleChanged) {
+      diff.push({ section: 'defense', key: 'ruleActions', from: current.defense.ruleActions, to: d.ruleActions });
+    }
+    if (d.maxScanChars !== current.defense.maxScanChars) {
+      diff.push({ section: 'defense', key: 'maxScanChars', from: current.defense.maxScanChars, to: d.maxScanChars });
+    }
+  }
+  if (sections.recoveryPolicy) {
+    const r = sections.recoveryPolicy;
+    if (r.keepBatches !== current.recoveryPolicy.keepBatches) {
+      diff.push({ section: 'recoveryPolicy', key: 'keepBatches', from: current.recoveryPolicy.keepBatches, to: r.keepBatches });
+    }
+    if (r.maxBytes !== current.recoveryPolicy.maxBytes) {
+      diff.push({ section: 'recoveryPolicy', key: 'maxBytes', from: current.recoveryPolicy.maxBytes, to: r.maxBytes });
+    }
+  }
+  if (sections.secretDeep && sections.secretDeep.deepDefault !== current.secretDeep.deepDefault) {
+    diff.push({ section: 'secretDeep', key: 'deepDefault', from: current.secretDeep.deepDefault, to: sections.secretDeep.deepDefault });
+  }
+  return diff;
+}
+
+
+function applySections(sections) {
+  const results = [];
+  if (sections.defense) {
+    const d = sections.defense;
+    try { setDefensePolicy(d.policy); results.push({ section: 'defense', key: 'policy', ok: true }); }
+    catch (error) { results.push({ section: 'defense', key: 'policy', ok: false, error: String(error?.message || error) }); }
+    try {
+      for (const id of Object.keys(defenseConfig().ruleActions)) {
+        if (!(id in d.ruleActions)) setDefenseRule(id, 'reset');
+      }
+      for (const [id, action] of Object.entries(d.ruleActions)) setDefenseRule(id, action);
+      results.push({ section: 'defense', key: 'ruleActions', ok: true });
+    } catch (error) { results.push({ section: 'defense', key: 'ruleActions', ok: false, error: String(error?.message || error) }); }
+    try { setDefenseMax(d.maxScanChars); results.push({ section: 'defense', key: 'maxScanChars', ok: true }); }
+    catch (error) { results.push({ section: 'defense', key: 'maxScanChars', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.recoveryPolicy) {
+    try {
+      recoveryArchivePolicySet({ keepBatches: sections.recoveryPolicy.keepBatches, maxBytes: sections.recoveryPolicy.maxBytes });
+      results.push({ section: 'recoveryPolicy', key: 'keep/maxBytes', ok: true });
+    } catch (error) { results.push({ section: 'recoveryPolicy', key: 'keep/maxBytes', ok: false, error: String(error?.message || error) }); }
+  }
+  if (sections.secretDeep) {
+    try { setSecretDeepDefault(sections.secretDeep.deepDefault); results.push({ section: 'secretDeep', key: 'deepDefault', ok: true }); }
+    catch (error) { results.push({ section: 'secretDeep', key: 'deepDefault', ok: false, error: String(error?.message || error) }); }
+  }
+  return results;
+}
+
+export function configExport(opts = {}) {
+  const sections = currentSections();
+  const bundle = {
+    schema: SCHEMA,
+    product: 'AgentArmorBreak',
+    version: VERSION,
+    capturedAt: new Date().toISOString(),
+    sections,
+    sha256: digest(sections),
+  };
+  if (opts.exportPath) {
+    const file = path.resolve(String(opts.exportPath));
+    const body = `${JSON.stringify(bundle, null, 2)}\n`;
+    const bytes = atomicWrite(file, body);
+    return { ...bundle, exported: { path: file, bytes, sha256: bundle.sha256 } };
+  }
+  return bundle;
+}
+
+export function configImport(input, opts = {}) {
+  let raw;
+  try {
+    raw = typeof input === 'string' ? JSON.parse(input) : input;
+  } catch {
+    throw new Error('配置模板不是合法 JSON');
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配置模板格式不正确');
+  if (raw.schema !== SCHEMA) throw new Error(`配置模板 schema 不正确（应为 ${SCHEMA}）`);
+  const sections = validateSections(raw.sections);
+  const computed = digest(sections);
+  if (typeof raw.sha256 !== 'string' || computed !== raw.sha256) {
+    throw new Error('配置模板 sha256 校验失败（内容可能被改动）');
+  }
+  const current = currentSections();
+  const diff = buildDiff(current, sections);
+  if (!opts.apply) {
+    return {
+      schema: SCHEMA,
+      dryRun: true,
+      valid: true,
+      sha256: computed,
+      capturedAt: raw.capturedAt || null,
+      diff,
+      hint: diff.length ? `将应用 ${diff.length} 处变更（--yes 实写）` : '与当前配置一致，无需变更',
+    };
+  }
+  const applied = applySections(sections);
+  return {
+    schema: SCHEMA,
+    dryRun: false,
+    applied,
+    diff,
+    sha256: computed,
+    ok: applied.every(item => item.ok),
+    exitCode: applied.every(item => item.ok) ? 0 : 2,
+  };
+}

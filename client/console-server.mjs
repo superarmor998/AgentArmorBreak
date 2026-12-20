@@ -73,6 +73,7 @@ import {
 import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
+import { configExport, configImport } from './business/configbundle.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -510,6 +511,26 @@ export function createConsoleServer(opts = {}) {
         return sendJson(res, result);
       }
       throw new HttpError(400, '未知作用域操作', 'BAD_ACTION');
+    }
+    if (pathname === '/api/config' && method === 'GET') return sendJson(res, configExport());
+    if (pathname === '/api/config' && method === 'POST') {
+      const body = await readJson(req);
+      const action = String(body.action || 'export');
+      if (action === 'export') {
+        const result = configExport({ exportPath: body.out });
+        audit('config.export', { bytes: result.exported?.bytes || 0 });
+        return sendJson(res, result);
+      }
+      if (action === 'import') {
+        try {
+          const result = configImport(body.bundle ?? body.text ?? '', { apply: Boolean(body.apply) });
+          audit('config.import', { dryRun: Boolean(result.dryRun), applied: result.diff?.length || 0, ok: result.ok !== false });
+          return sendJson(res, result);
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
+        }
+      }
+      throw new HttpError(400, '未知配置模板操作', 'BAD_ACTION');
     }
     if (pathname === '/api/uninstall' && method === 'POST') {
       const body = await readJson(req);

@@ -68,6 +68,7 @@ import {
 import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
+import { configExport, configImport } from './business/configbundle.mjs';
 
 
 function logLine(msg) {
@@ -1223,6 +1224,28 @@ if (isEntry) {
         console.error('原程序未被替换，重新双击原程序即可继续使用。');
         process.exit(3);
       });
+  } else if (argv[0] === '--config') {
+    
+    const sub = argv[1];
+    try {
+      if (sub === 'export') {
+        const oi = argv.indexOf('--out');
+        console.log(JSON.stringify(configExport({ exportPath: oi >= 0 ? argv[oi + 1] : undefined }), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'import') {
+        const fi = argv.indexOf('--in');
+        if (fi < 0) throw new Error('用法：--config import --in <文件> [--yes]');
+        const input = fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8');
+        const result = configImport(input, { apply: argv.includes('--yes') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      throw new Error('用法：--config <export|import>（export [--out 文件]，import --in 文件 [--yes]）');
+    } catch (err) {
+      console.error(`配置模板失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else {
     launch(argv);
   }
