@@ -745,6 +745,7 @@
       const pa = sections.pause || {};
       const bo = sections.boost || {};
       const mi = sections.mirror || {};
+      const ac = sections.accounts || {};
       const rules = Object.entries(d.ruleActions || {}).map(([id, action]) => `${id}:${action}`).join('、') || '无覆盖';
       const scopeCount = Object.keys(sc.scopes || {}).length;
       const pinCount = Object.values(ap.targets || {}).reduce((n, b) => n + Object.keys(b?.overrides || {}).length, 0);
@@ -752,14 +753,15 @@
       const pauseCount = Object.keys(pa.targets || {}).length;
       const boostCount = Object.keys(bo.targets || {}).length;
       const mirrorCount = Object.keys(mi.targets || {}).length;
+      const excludeCount = (ac.wb?.exclude || []).length;
       const lines = [
-        '配置模板（防御 / 恢复策略 / 深扫默认 / 作用域 / 锚点 / 分层 / 暂停 / 强化段 / 镜像）：',
+        '配置模板（防御 / 恢复策略 / 深扫默认 / 作用域 / 锚点 / 分层 / 暂停 / 强化段 / 镜像 / 账号）：',
         `防御：策略 ${d.policy}，扫描上限 ${d.maxScanChars} 字符，规则覆盖 ${rules}`,
         `恢复归档策略：保留 ${r.keepBatches} 批，总量上限 ${fmtBytes(r.maxBytes || 0)}`,
         `个人层深扫默认：${s.deepDefault ? '开' : '关'}`,
         `作用域：${scopeCount} 个预设${sc.active ? `，当前 ${sc.active}` : '，未启用'}`,
         `锚点覆盖：${pinCount} 条；分层停用：${layerCount} 条`,
-        `暂停：${pauseCount} 个目标；强化段：${boostCount} 个目标；镜像：${mirrorCount} 个目标`,
+        `暂停：${pauseCount} 个目标；强化段：${boostCount} 个目标；镜像：${mirrorCount} 个目标；账号排除：${excludeCount} 个`,
         `模板 SHA-256：${bundle.sha256}`,
       ];
       maintOut(lines.join('\n'));

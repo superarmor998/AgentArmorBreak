@@ -19,9 +19,11 @@ import { layersState, layersRestore } from './layers.mjs';
 import { pauseStateSnapshot, pausesRestore } from './pause-state.mjs';
 import { boostStateSnapshot, boostRestore } from './boost.mjs';
 import { mirrorStateSnapshot, mirrorRestore } from './mirror.mjs';
+import { accountsStateSnapshot, accountsRestore } from './accounts.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 
 const SCHEMA = 'saw-config-bundle/1';
+const ACCOUNT_RE = /^user-.+-personal$/;
 const DEF_POLICIES = ['allow', 'ask', 'block'];
 const RULE_ACTIONS = ['allow', 'ask', 'block'];
 const MAX_SCAN_FLOOR = 64;
@@ -45,6 +47,44 @@ function atomicWrite(file, body) {
 
 const SCOPE_ID_RE = /^[a-zA-Z0-9._-]{1,40}$/;
 const NOTE_MAX = 200;
+const SECTION_KEYS = ['defense', 'recoveryPolicy', 'secretDeep', 'scopes', 'anchorPins', 'layers', 'pause', 'boost', 'mirror', 'accounts'];
+
+
+function stable(value) {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+
+function selectSections(sections, opts = {}, mode = 'export') {
+  const parse = (value) => {
+    if (value === undefined || value === null || value === '') return null;
+    const list = [...new Set((Array.isArray(value) ? value : String(value).split(',')).map(item => String(item).trim()).filter(Boolean))];
+    return list.length ? list : null;
+  };
+  const only = parse(opts.only);
+  const except = parse(opts.except);
+  if (only && except) throw new Error('--only 与 --except 不能同时使用');
+  for (const key of [...(only || []), ...(except || [])]) {
+    if (!SECTION_KEYS.includes(key)) throw new Error(`未知配置段：${key}（可选 ${SECTION_KEYS.join(' / ')}）`);
+  }
+  const keys = Object.keys(sections);
+  let picked = sections;
+  if (only) {
+    const missing = only.filter(key => !keys.includes(key));
+    if (missing.length) throw new Error(`配置模板缺少所选段：${missing.join('、')}`);
+    picked = Object.fromEntries(keys.filter(key => only.includes(key)).map(key => [key, sections[key]]));
+  } else if (except) {
+    picked = Object.fromEntries(keys.filter(key => !except.includes(key)).map(key => [key, sections[key]]));
+  }
+  if (!Object.keys(picked).length) {
+    throw new Error(mode === 'export' ? '筛选后没有任何段可导出' : '筛选后没有任何段可应用');
+  }
+  return picked;
+}
 
 
 
@@ -90,6 +130,10 @@ function normalizedMirror() {
   return mirrorStateSnapshot();
 }
 
+function normalizedAccounts() {
+  return accountsStateSnapshot();
+}
+
 
 function currentSections() {
   const defense = defenseConfig();
@@ -114,6 +158,7 @@ function currentSections() {
     pause: normalizedPause(),
     boost: normalizedBoost(),
     mirror: normalizedMirror(),
+    accounts: normalizedAccounts(),
   };
 }
 
@@ -249,6 +294,19 @@ function validateSections(sections) {
     }
     out.mirror = { targets };
   }
+  if (sections.accounts !== undefined) {
+    const a = sections.accounts;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) throw new Error('accounts 段必须是对象');
+    const wb = a.wb;
+    if (!wb || typeof wb !== 'object' || Array.isArray(wb)) throw new Error('accounts.wb 必须是对象');
+    if (!Array.isArray(wb.exclude)) throw new Error('accounts.wb.exclude 必须是数组');
+    const exclude = [];
+    for (const name of wb.exclude) {
+      if (typeof name !== 'string' || !ACCOUNT_RE.test(name)) throw new Error(`accounts.wb.exclude 含非法账号名：${String(name)}`);
+      if (!exclude.includes(name)) exclude.push(name);
+    }
+    out.accounts = { wb: { exclude: exclude.sort() } };
+  }
   if (!Object.keys(out).length) throw new Error('配置模板没有任何可还原的段');
   return out;
 }
@@ -282,23 +340,26 @@ function buildDiff(current, sections) {
   if (sections.secretDeep && sections.secretDeep.deepDefault !== current.secretDeep.deepDefault) {
     diff.push({ section: 'secretDeep', key: 'deepDefault', from: current.secretDeep.deepDefault, to: sections.secretDeep.deepDefault });
   }
-  if (sections.scopes && JSON.stringify(current.scopes) !== JSON.stringify(sections.scopes)) {
+  if (sections.scopes && stable(current.scopes) !== stable(sections.scopes)) {
     diff.push({ section: 'scopes', key: 'active+presets', from: current.scopes, to: sections.scopes });
   }
-  if (sections.anchorPins && JSON.stringify(current.anchorPins) !== JSON.stringify(sections.anchorPins)) {
+  if (sections.anchorPins && stable(current.anchorPins) !== stable(sections.anchorPins)) {
     diff.push({ section: 'anchorPins', key: 'targets', from: current.anchorPins, to: sections.anchorPins });
   }
-  if (sections.layers && JSON.stringify(current.layers) !== JSON.stringify(sections.layers)) {
+  if (sections.layers && stable(current.layers) !== stable(sections.layers)) {
     diff.push({ section: 'layers', key: 'targets', from: current.layers, to: sections.layers });
   }
-  if (sections.pause && JSON.stringify(current.pause) !== JSON.stringify(sections.pause)) {
+  if (sections.pause && stable(current.pause) !== stable(sections.pause)) {
     diff.push({ section: 'pause', key: 'targets', from: current.pause, to: sections.pause });
   }
-  if (sections.boost && JSON.stringify(current.boost) !== JSON.stringify(sections.boost)) {
+  if (sections.boost && stable(current.boost) !== stable(sections.boost)) {
     diff.push({ section: 'boost', key: 'targets', from: current.boost, to: sections.boost });
   }
-  if (sections.mirror && JSON.stringify(current.mirror) !== JSON.stringify(sections.mirror)) {
+  if (sections.mirror && stable(current.mirror) !== stable(sections.mirror)) {
     diff.push({ section: 'mirror', key: 'targets', from: current.mirror, to: sections.mirror });
+  }
+  if (sections.accounts && stable(current.accounts) !== stable(sections.accounts)) {
+    diff.push({ section: 'accounts', key: 'wb.exclude', from: current.accounts, to: sections.accounts });
   }
   return diff;
 }
@@ -354,16 +415,25 @@ function applySections(sections) {
     try { mirrorRestore(sections.mirror); results.push({ section: 'mirror', key: 'targets', ok: true }); }
     catch (error) { results.push({ section: 'mirror', key: 'targets', ok: false, error: String(error?.message || error) }); }
   }
+  if (sections.accounts) {
+    try {
+      const restored = accountsRestore(sections.accounts);
+      results.push({ section: 'accounts', key: 'wb.exclude', ok: true, dropped: restored.dropped });
+    } catch (error) {
+      results.push({ section: 'accounts', key: 'wb.exclude', ok: false, error: String(error?.message || error) });
+    }
+  }
   return results;
 }
 
 export function configExport(opts = {}) {
-  const sections = currentSections();
+  const sections = selectSections(currentSections(), opts, 'export');
   const bundle = {
     schema: SCHEMA,
     product: 'AgentArmorBreak',
     version: VERSION,
     capturedAt: new Date().toISOString(),
+    selected: Object.keys(sections),
     sections,
     sha256: digest(sections),
   };
@@ -385,11 +455,14 @@ export function configImport(input, opts = {}) {
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('配置模板格式不正确');
   if (raw.schema !== SCHEMA) throw new Error(`配置模板 schema 不正确（应为 ${SCHEMA}）`);
-  const sections = validateSections(raw.sections);
-  const computed = digest(sections);
+  const all = validateSections(raw.sections);
+  const computed = digest(all);
   if (typeof raw.sha256 !== 'string' || computed !== raw.sha256) {
     throw new Error('配置模板 sha256 校验失败（内容可能被改动）');
   }
+  
+  const sections = selectSections(all, opts, 'import');
+  const selected = Object.keys(sections);
   const current = currentSections();
   const diff = buildDiff(current, sections);
   if (!opts.apply) {
@@ -398,6 +471,7 @@ export function configImport(input, opts = {}) {
       dryRun: true,
       valid: true,
       sha256: computed,
+      selected,
       capturedAt: raw.capturedAt || null,
       diff,
       hint: diff.length ? `将应用 ${diff.length} 处变更（--yes 实写）` : '与当前配置一致，无需变更',
@@ -407,9 +481,10 @@ export function configImport(input, opts = {}) {
   return {
     schema: SCHEMA,
     dryRun: false,
+    sha256: computed,
+    selected,
     applied,
     diff,
-    sha256: computed,
     ok: applied.every(item => item.ok),
     exitCode: applied.every(item => item.ok) ? 0 : 2,
   };

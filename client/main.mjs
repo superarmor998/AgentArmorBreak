@@ -1227,21 +1227,33 @@ if (isEntry) {
   } else if (argv[0] === '--config') {
     
     const sub = argv[1];
+    const argOf = (name) => {
+      const index = argv.indexOf(name);
+      if (index < 0) return undefined;
+      const value = argv[index + 1];
+      if (value === undefined || value.startsWith('--')) throw new Error(`参数 ${name} 缺少取值`);
+      return value;
+    };
     try {
       if (sub === 'export') {
         const oi = argv.indexOf('--out');
-        console.log(JSON.stringify(configExport({ exportPath: oi >= 0 ? argv[oi + 1] : undefined }), null, 2));
+        const result = configExport({
+          exportPath: oi >= 0 ? argv[oi + 1] : undefined,
+          only: argOf('--only'),
+          except: argOf('--except'),
+        });
+        console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
       if (sub === 'import') {
         const fi = argv.indexOf('--in');
         if (fi < 0) throw new Error('用法：--config import --in <文件> [--yes]');
         const input = fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8');
-        const result = configImport(input, { apply: argv.includes('--yes') });
+        const result = configImport(input, { apply: argv.includes('--yes'), only: argOf('--only'), except: argOf('--except') });
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
       }
-      throw new Error('用法：--config <export|import>（export [--out 文件]，import --in 文件 [--yes]）');
+      throw new Error('用法：--config <export|import>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]）');
     } catch (err) {
       console.error(`配置模板失败：${err?.message || err}`);
       process.exit(3);

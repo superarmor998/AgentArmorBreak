@@ -517,14 +517,19 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req);
       const action = String(body.action || 'export');
       if (action === 'export') {
-        const result = configExport({ exportPath: body.out });
-        audit('config.export', { bytes: result.exported?.bytes || 0 });
+        let result;
+        try {
+          result = configExport({ exportPath: body.out, only: body.only, except: body.except });
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
+        }
+        audit('config.export', { bytes: result.exported?.bytes || 0, selected: result.selected || [] });
         return sendJson(res, result);
       }
       if (action === 'import') {
         try {
-          const result = configImport(body.bundle ?? body.text ?? '', { apply: Boolean(body.apply) });
-          audit('config.import', { dryRun: Boolean(result.dryRun), applied: result.diff?.length || 0, ok: result.ok !== false });
+          const result = configImport(body.bundle ?? body.text ?? '', { apply: Boolean(body.apply), only: body.only, except: body.except });
+          audit('config.import', { dryRun: Boolean(result.dryRun), applied: result.diff?.length || 0, selected: result.selected || [], ok: result.ok !== false });
           return sendJson(res, result);
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');

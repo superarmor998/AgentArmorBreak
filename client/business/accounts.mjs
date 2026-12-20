@@ -137,3 +137,23 @@ export function resetAccounts() {
   saveExclude([]);
   return { ...accountInfo(), changed: had > 0, reset: had, note: had ? '账号排除表已清空，落点回到排序首个账号。' : '账号排除表原本为空。' };
 }
+
+
+export function accountsStateSnapshot() {
+  return { wb: { exclude: excludedAccounts().sort() } };
+}
+
+
+
+export function accountsRestore(snapshot) {
+  const names = new Set(accountNames());
+  const requested = Array.isArray(snapshot?.wb?.exclude) ? snapshot.wb.exclude : [];
+  const valid = [...new Set(requested.map(String).filter(name => ACCOUNT_RE.test(name)))].sort();
+  const keep = valid.filter(name => names.has(name));
+  const dropped = valid.filter(name => !names.has(name));
+  if (names.size > 0 && keep.length >= names.size) {
+    throw new Error('账号排除段会排除全部现存账号，已拒绝还原该段');
+  }
+  saveExclude(keep);
+  return { wb: { exclude: excludedAccounts().sort() }, dropped };
+}
