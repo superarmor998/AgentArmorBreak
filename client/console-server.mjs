@@ -74,7 +74,7 @@ import {
 import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
-import { configExport, configImport } from './business/configbundle.mjs';
+import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -537,6 +537,12 @@ export function createConsoleServer(opts = {}) {
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
         }
+      }
+      if (action === 'history') {
+        return sendJson(res, configHistory(body.limit));
+      }
+      if (action === 'last') {
+        return sendJson(res, configLast());
       }
       throw new HttpError(400, '未知配置模板操作', 'BAD_ACTION');
     }

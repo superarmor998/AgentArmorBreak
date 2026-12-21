@@ -804,6 +804,7 @@
     setBusy($('maint-config-template'), true);
     try {
       const bundle = await api('/config');
+      const last = await post('/config', { action: 'last' });
       const sections = bundle.sections || {};
       const d = sections.defense || {};
       const r = sections.recoveryPolicy || {};
@@ -825,6 +826,7 @@
       const excludeCount = (ac.wb?.exclude || []).length;
       const lines = [
         '配置模板（防御 / 恢复策略 / 深扫默认 / 作用域 / 锚点 / 分层 / 暂停 / 强化段 / 镜像 / 账号）：',
+        `最近生效：${last.hint}`,
         `防御：策略 ${d.policy}，扫描上限 ${d.maxScanChars} 字符，规则覆盖 ${rules}`,
         `恢复归档策略：保留 ${r.keepBatches} 批，总量上限 ${fmtBytes(r.maxBytes || 0)}`,
         `个人层深扫默认：${s.deepDefault ? '开' : '关'}`,

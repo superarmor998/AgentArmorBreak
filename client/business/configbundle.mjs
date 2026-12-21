@@ -26,6 +26,7 @@ import { priorityStateSnapshot, priorityRestore } from './priority.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 
 const SCHEMA = 'saw-config-bundle/1';
+const CONFIG_HISTORY_MAX = 30;
 const ACCOUNT_RE = /^user-.+-personal$/;
 const DEF_POLICIES = ['allow', 'ask', 'block'];
 const RULE_ACTIONS = ['allow', 'ask', 'block'];
@@ -556,6 +557,19 @@ export function configImport(input, opts = {}) {
     };
   }
   const applied = applySections(sections);
+  const ok = applied.every(item => item.ok);
+  
+  
+  recordConfigHistory({
+    action: 'import',
+    sha256: computed,
+    selected,
+    diffCount: diff.length,
+    appliedCount: applied.filter(item => item.ok).length,
+    failedCount: applied.filter(item => !item.ok).length,
+    ok,
+    capturedAt: raw.capturedAt || null,
+  });
   return {
     schema: SCHEMA,
     dryRun: false,
@@ -563,7 +577,61 @@ export function configImport(input, opts = {}) {
     selected,
     applied,
     diff,
-    ok: applied.every(item => item.ok),
-    exitCode: applied.every(item => item.ok) ? 0 : 2,
+    ok,
+    exitCode: ok ? 0 : 2,
+  };
+}
+
+function configHistoryFile() {
+  const dir = process.env.SAW_STATE_DIR || path.join(process.env.USERPROFILE || process.env.HOME || '.', '.saw');
+  return path.join(dir, 'config-history.json');
+}
+
+function readConfigHistory() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(configHistoryFile(), 'utf8'));
+    const entries = Array.isArray(raw?.entries) ? raw.entries.filter(item => item && typeof item === 'object') : [];
+    return { entries: entries.slice(0, CONFIG_HISTORY_MAX), updatedAt: raw?.updatedAt || null };
+  } catch {
+    return { entries: [], updatedAt: null };
+  }
+}
+
+function recordConfigHistory(entry) {
+  const file = configHistoryFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const current = readConfigHistory();
+  const list = current.entries;
+  list.unshift({ at: new Date().toISOString(), ...entry });
+  const next = { entries: list.slice(0, CONFIG_HISTORY_MAX), updatedAt: new Date().toISOString() };
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, file);
+  return next;
+}
+
+
+export function configLast() {
+  const { entries } = readConfigHistory();
+  const last = entries[0] || null;
+  return {
+    last: last ? { ...last } : null,
+    hasLast: Boolean(last),
+    hint: last
+      ? (last.ok
+          ? `最近一次导入于 ${last.at}：应用 ${last.appliedCount} 段、${last.diffCount} 处变更，全部成功。`
+          : `最近一次导入于 ${last.at}：${last.appliedCount} 段成功、${last.failedCount} 段失败，需人工复核。`)
+      : '尚未有任何配置模板实写记录。',
+  };
+}
+
+export function configHistory(limit = 20) {
+  const max = Math.max(1, Math.min(Number(limit) || 20, CONFIG_HISTORY_MAX));
+  const { entries, updatedAt } = readConfigHistory();
+  return {
+    entries: entries.slice(0, max).map(item => ({ ...item })),
+    total: entries.length,
+    truncated: entries.length > max,
+    updatedAt,
   };
 }

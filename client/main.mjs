@@ -68,7 +68,7 @@ import {
 import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
-import { configExport, configImport } from './business/configbundle.mjs';
+import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
 import { cleanup } from './business/cleanup.mjs';
 
 
@@ -1286,7 +1286,18 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.exitCode ?? 0);
       }
-      throw new Error('用法：--config <export|import>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]）');
+      if (sub === 'history') {
+        const limit = argv.indexOf('--limit') >= 0 ? Number(argv[argv.indexOf('--limit') + 1]) : 20;
+        const result = configHistory(limit);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'last') {
+        const result = configLast();
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      throw new Error('用法：--config <export|import|history|last>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]，history [--limit N]，last）');
     } catch (err) {
       console.error(`配置模板失败：${err?.message || err}`);
       process.exit(3);
