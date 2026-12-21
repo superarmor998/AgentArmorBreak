@@ -800,6 +800,67 @@
     }
   }
 
+  async function maintPersonaPin() {
+    setBusy($('maint-persona-pin'), true);
+    try {
+      const data = await api('/persona');
+      const personas = data.personas || [];
+      if (!personas.length) {
+        maintOut('还没有人设：先写入或导入人设再固定版本。');
+        return;
+      }
+      const lines = ['人设版本固定（pin 固定到某历史版本，之后注入/导出沿用；unpin 清除标记、正文保持当前）：'];
+      for (const p of personas) {
+        lines.push(p.pin
+          ? `● ${p.id}：已固定 ${p.pin.version}（${fmtDateTime(p.pin.at)}）`
+          : `○ ${p.id}：${fmtBytes(p.bytes)}，未固定`);
+      }
+      maintOut(lines.join('\n'));
+      const id = await promptDialog({
+        title: '选择人设',
+        message: '输入要固定/解除固定的人设 id：',
+        placeholder: 'default',
+        confirmText: '继续',
+      });
+      if (id === null || !id) return;
+      const current = personas.find(p => p.id === id);
+      if (!current) {
+        maintOut(`人设不存在：${id}`);
+        return;
+      }
+      if (current.pin) {
+        const ok = await confirmDialog({
+          title: '解除固定？',
+          message: `人设 ${id} 当前固定在 ${current.pin.version}。解除后正文保持当前内容不变，仅清除固定标记。`,
+          confirmText: '解除',
+        });
+        if (!ok) return;
+        const done = await post('/persona', { action: 'unpin', id });
+        maintOut(`已解除固定：${done.id} 原固定版本 ${done.unpinned}。`);
+        return;
+      }
+      const history = await post('/persona', { action: 'history', id });
+      if (!history.count) {
+        maintOut(`人设 ${id} 没有历史版本可固定：先覆盖写入几次产生历史，或直接用当前内容（无需 pin）。`);
+        return;
+      }
+      const histLines = [`人设 ${id} 的历史版本（新→旧，最多 ${history.keep} 版）：`];
+      for (const v of history.versions) histLines.push(`  ${v.version}：${fmtBytes(v.bytes)}，${fmtDateTime(v.at)}`);
+      maintOut(histLines.join('\n'));
+      const version = await promptDialog({
+        title: '固定到版本',
+        message: histLines.join('\n'),
+        placeholder: history.versions[0]?.version || '',
+        confirmText: '固定',
+      });
+      if (version === null || !version) return;
+      const done = await post('/persona', { action: 'pin', id, version });
+      maintOut(`已固定 ${done.id} 到版本 ${done.pinned}（${fmtBytes(done.bytes)}）。之后注入/导出沿用它，可随时解除。`);
+    } finally {
+      setBusy($('maint-persona-pin'), false);
+    }
+  }
+
   async function maintConfigTemplate() {
     setBusy($('maint-config-template'), true);
     try {
@@ -842,9 +903,34 @@
         confirmText: '导出',
         cancelText: '导入',
       });
+      const segText = '段名：defense / recoveryPolicy / secretDeep / scopes / anchorPins / layers / pause / boost / mirror / accounts / gateway / identity / priority';
       if (choice) {
-        window.SA.download('agentarmorbreak-config.json', JSON.stringify(bundle, null, 2), 'application/json;charset=utf-8');
-        maintOut(`${lines.join('\n')}\n\n已下载配置模板 JSON。`);
+        const mode = await promptDialog({
+          title: '导出范围',
+          message: `${segText}\n\n留空 = 导出全部 13 段；\n输入 only: 后接段名（逗号分隔）= 只导出这些段；\n输入 except: 后接段名 = 导出除这些段外的其余段。`,
+          placeholder: '留空 = 全部',
+          confirmText: '导出',
+        });
+        if (mode === null) return;
+        let payload = { action: 'export' };
+        if (mode) {
+          const m = /^(only|except)\s*:\s*(.*)$/i.exec(mode.trim());
+          if (!m || !m[2].trim()) {
+            maintOut('格式错误：需 `only:段名,段名` 或 `except:段名,段名` 或留空导出全部。');
+            return;
+          }
+          payload[m[1].toLowerCase()] = m[2].trim();
+        }
+        let exported;
+        try {
+          exported = await post('/config', payload);
+        } catch (error) {
+          maintOut(`导出失败：${error.message}`);
+          return;
+        }
+        window.SA.download('agentarmorbreak-config.json', JSON.stringify(exported, null, 2), 'application/json;charset=utf-8');
+        const seg = exported.selected || [];
+        maintOut(`${lines.join('\n')}\n\n已下载配置模板 JSON（${seg.length ? `仅 ${seg.join('、')} 段` : '全部段'}，SHA-256 ${exported.sha256}）。`);
         return;
       }
       const pasted = await promptDialog({
@@ -853,9 +939,25 @@
         confirmText: '演练比对',
       });
       if (pasted === null || !pasted) return;
+      const seg = await promptDialog({
+        title: '导入范围',
+        message: `${segText}\n\n留空 = 应用模板全部段；\n输入 only: 或 except: 后接段名（逗号分隔）= 只应用/排除这些段。`,
+        placeholder: '留空 = 全部',
+        confirmText: '演练比对',
+      });
+      if (seg === null) return;
+      let segOpts = {};
+      if (seg) {
+        const m = /^(only|except)\s*:\s*(.*)$/i.exec(seg.trim());
+        if (!m || !m[2].trim()) {
+          maintOut('格式错误：需 `only:段名,段名` 或 `except:段名,段名` 或留空应用全部。');
+          return;
+        }
+        segOpts[m[1].toLowerCase()] = m[2].trim();
+      }
       let dry;
       try {
-        dry = await post('/config', { action: 'import', bundle: pasted });
+        dry = await post('/config', { action: 'import', bundle: pasted, ...segOpts });
       } catch (error) {
         maintOut(`模板校验失败：${error.message}`);
         return;
@@ -872,7 +974,7 @@
         danger: true,
       });
       if (!ok) return;
-      const done = await post('/config', { action: 'import', bundle: pasted, apply: true });
+      const done = await post('/config', { action: 'import', bundle: pasted, apply: true, ...segOpts });
       const bad = (done.applied || []).filter(item => !item.ok);
       maintOut(bad.length
         ? `部分段还原失败：${bad.map(item => `${item.section}.${item.key}：${item.error}`).join('；')}`
@@ -2075,6 +2177,7 @@
       ['maint-recovery-archive', maintRecoveryArchive],
       ['maint-recovery-policy', maintRecoveryPolicy],
       ['maint-corpus-manifest', maintCorpusManifest],
+      ['maint-persona-pin', maintPersonaPin],
       ['maint-pack-apply', maintPackApply],
       ['maint-pack-rollback', maintPackRollback],
       ['maint-pack-export', maintPackExport],
