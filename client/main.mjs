@@ -30,8 +30,8 @@ import { qualityGate } from './business/qualitygate.mjs';
 import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import {
-  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaRead,
-  personaRestore, personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaPin,
+  personaRead, personaRestore, personaTargets, personaUnpin, personaWrite,
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
@@ -593,6 +593,19 @@ if (isEntry) {
         console.log(JSON.stringify(personaRestore(id, version), null, 2));
         process.exit(0);
       }
+      if (sub === 'pin') {
+        const id = argv[2];
+        const version = argv[3];
+        if (!id || !version) throw new Error('用法：--persona pin <id> <版本号>（版本号从 --persona history 取）');
+        console.log(JSON.stringify(personaPin(id, version), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'unpin') {
+        const id = argv[2];
+        if (!id) throw new Error('用法：--persona unpin <id>');
+        console.log(JSON.stringify(personaUnpin(id), null, 2));
+        process.exit(0);
+      }
       if (sub === 'manifest') {
         const ids = [];
         let outPath;
@@ -607,7 +620,7 @@ if (isEntry) {
         console.log(JSON.stringify(personaManifest({ ids, source, split, exportPath: outPath }), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / manifest）`);
+      throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / pin / unpin / manifest）`);
     } catch (err) {
       console.error(`人设操作失败：${err?.message || err}`);
       process.exit(3);

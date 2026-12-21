@@ -1218,12 +1218,18 @@ export function packImport(bundle, opts = {}) {
 
   const state = readAll();
   const exists = Boolean(state.packs[id]);
+  
+  
   if (exists && !opts.force) {
+    const skippedPersona = persona ? persona.id : null;
     return {
       ok: false,
       conflict: true,
+      merged: true,
       id,
-      reason: '同名提示词包已存在（确认覆盖加 --force）',
+      skipped: exists ? ['pack'] : [],
+      skippedPersona,
+      reason: `同名提示词包已存在：${id}（merge 语义跳过覆盖；确认覆盖加 --force）`,
       exitCode: 2,
     };
   }
@@ -1243,6 +1249,7 @@ export function packImport(bundle, opts = {}) {
       dryRun: true,
       id,
       replaced: exists,
+      merge: exists && !opts.force,
       sha256: expected,
       persona: personaInfo,
       pack: normalized,
@@ -1251,7 +1258,12 @@ export function packImport(bundle, opts = {}) {
     };
   }
   
-  if (persona) personaWrite(persona.id, persona.text, { source: 'import' });
+  
+  let personaPrev = null;
+  if (persona) {
+    try { personaPrev = fs.readFileSync(path.join(STATE_DIR, 'personas', `${persona.id}.md`)); } catch { personaPrev = null; }
+    personaWrite(persona.id, persona.text, { source: 'import' });
+  }
   const nextState = readAll();
   nextState.packs[id] = normalized;
   recordHistory(nextState, {
@@ -1265,12 +1277,41 @@ export function packImport(bundle, opts = {}) {
     sha256: expected,
     version: VERSION,
   });
-  const saved = writeAll(nextState);
+  let saved;
+  try {
+    saved = writeAll(nextState);
+  } catch (writeError) {
+    
+    let personaRolledBack = false;
+    if (persona) {
+      try {
+        if (personaPrev === null) {
+          try { fs.rmSync(path.join(STATE_DIR, 'personas', `${persona.id}.md`), { force: true }); } catch { }
+        } else {
+          personaWrite(persona.id, personaPrev.toString('utf8'), { source: personaAction === 'create' ? 'local' : 'import' });
+        }
+        personaRolledBack = true;
+      } catch { personaRolledBack = false; }
+    }
+    return {
+      ok: false,
+      dryRun: false,
+      id,
+      replaced: exists,
+      sha256: expected,
+      persona: personaInfo,
+      personaRolledBack,
+      error: String(writeError?.message || writeError).slice(0, 240),
+      exitCode: 3,
+      hint: `包记录落盘失败，已${personaRolledBack ? '回滚人设并' : ''}保持原状。`,
+    };
+  }
   return {
     ok: true,
     dryRun: false,
     id,
     replaced: exists,
+    merge: exists && !opts.force,
     sha256: expected,
     persona: personaInfo,
     pack: normalized,

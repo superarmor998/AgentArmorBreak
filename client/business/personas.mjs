@@ -67,6 +67,7 @@ function ensure() {
 
 export function personaList() {
   ensure();
+  const meta = readMeta();
   let names = [];
   try { names = fs.readdirSync(DIR).filter(name => name.endsWith('.md')); } catch { }
   return names.sort().map(name => {
@@ -77,6 +78,7 @@ export function personaList() {
       id,
       bytes: stat ? stat.size : 0,
       updatedAt: stat ? new Date(stat.mtimeMs).toISOString() : null,
+      pin: meta[id]?.pin || null,
     };
   });
 }
@@ -167,6 +169,40 @@ export function personaRestore(id, version) {
   const text = fs.readFileSync(file, 'utf8');
   const written = personaWrite(id, text);
   return { id, restored: version, bytes: written.bytes, sha256: digest(text) };
+}
+
+
+
+
+export function personaPin(id, version) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
+  if (!VERSION_RE.test(String(version || ''))) throw new Error('版本号格式不正确（先 --persona history <id> 查看）');
+  const file = path.join(HISTORY_DIR, id, `${version}.md`);
+  if (!fs.existsSync(file)) throw new Error(`历史版本不存在：${id} ${version}`);
+  const text = fs.readFileSync(file, 'utf8');
+  const written = personaWrite(id, text);
+  const meta = readMeta();
+  const now = new Date().toISOString();
+  meta[id] = { ...(meta[id] || {}), pin: { version, at: now } };
+  writeMeta(meta);
+  return { id, pinned: version, bytes: written.bytes, sha256: digest(text), at: now };
+}
+
+export function personaUnpin(id) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('人设 id 只允许字母、数字、点、下划线与连字符');
+  const meta = readMeta();
+  if (!meta[id] || !meta[id].pin) throw new Error(`人设未固定版本：${id}`);
+  const previous = meta[id].pin;
+  delete meta[id].pin;
+  writeMeta(meta);
+  return { id, unpinned: previous.version, at: new Date().toISOString() };
+}
+
+
+export function personaPinState(id) {
+  if (!ID_RE.test(String(id || ''))) return null;
+  const meta = readMeta();
+  return (meta[id] && meta[id].pin) || null;
 }
 
 export function personaDelete(id) {
@@ -263,6 +299,7 @@ export function personaManifest(opts = {}) {
       bytes: item.bytes,
       source: meta[item.id]?.source || 'local',
       firstSeenAt: meta[item.id]?.firstSeenAt || item.updatedAt,
+      pin: meta[item.id]?.pin || null,
       historyCount: history.length,
       history,
     };

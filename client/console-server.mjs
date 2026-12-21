@@ -31,8 +31,8 @@ import { manifestList, manifestStats } from './business/manifest.mjs';
 import { uninstallAll, uninstallTarget } from './business/uninstall.mjs';
 import { cleanup } from './business/cleanup.mjs';
 import {
-  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaRead,
-  personaRestore, personaTargets, personaWrite,
+  personaApply, personaDelete, personaHistory, personaList, personaManifest, personaPin,
+  personaRead, personaRestore, personaTargets, personaUnpin, personaWrite,
 } from './business/personas.mjs';
 import {
   packApply, packDelete, packExport, packHistory, packImport, packList, packRecovery,
@@ -382,6 +382,8 @@ export function createConsoleServer(opts = {}) {
       if (action === 'delete') return sendJson(res, personaDelete(body.id));
       if (action === 'history') return sendJson(res, personaHistory(body.id || 'default'));
       if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
+      if (action === 'pin') return sendJson(res, personaPin(body.id || 'default', body.version));
+      if (action === 'unpin') return sendJson(res, personaUnpin(body.id || 'default'));
       if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out, split: body.split === true }));
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
