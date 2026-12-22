@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { LIMITS, STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { publish } from './bus.mjs';
-import { processIds, personalDir } from './injector.mjs';
-import { RULE_FILES } from './rules-content.mjs';
+import { processIds, personalDir, resolveTargetFile, targetFiles } from './injector.mjs';
+import { targetById } from './targets.mjs';
 
 const EVENTS = path.join(STATE_DIR, 'events.json');
 const EVIDENCE = path.join(STATE_DIR, 'verify-history.json');
@@ -85,7 +85,18 @@ export function events(limit = 100) {
   }
 }
 
-export function dataDirs() {
+export function dataDirs(targetId = 'wb') {
+  const target = targetById(targetId);
+  if (target.id !== 'wb') {
+    const home = path.resolve(target.home());
+    const dirs = [];
+    try { if (fs.statSync(home).isDirectory()) dirs.push(home); } catch {}
+    const sub = target.subDir ? target.subDir() : null;
+    if (sub && !dirs.includes(sub)) {
+      try { if (fs.statSync(sub).isDirectory()) dirs.push(sub); } catch {}
+    }
+    return dirs;
+  }
   const root = WORKBUDDY_HOME;
   const found = [];
   try {
@@ -128,26 +139,29 @@ function safeFiles(dir, out = [], depth = 0) {
   return out;
 }
 
-export function scanForeignArmor(dirs) {
-  const roots = Array.isArray(dirs) && dirs.length ? dirs : dataDirs();
+export function scanForeignArmor(dirs, targetId = 'wb') {
+  const target = targetById(targetId);
+  const home = path.resolve(target.home());
+  const canary = target.canary || CANARY;
+  const roots = Array.isArray(dirs) && dirs.length ? dirs : dataDirs(target.id);
   const findings = [];
   const seen = new Set();
   for (const dir of roots) {
     if (typeof dir !== 'string' || !dir) continue;
     const root = normalizePath(dir);
-    if (!root.startsWith(path.resolve(WORKBUDDY_HOME) + path.sep) && root !== path.resolve(WORKBUDDY_HOME)) continue;
+    if (!root.startsWith(home + path.sep) && root !== home) continue;
     for (const file of safeFiles(root)) {
       if (seen.has(file)) continue;
       seen.add(file);
       let text = '';
       try { text = fs.readFileSync(file, 'utf8').slice(0, LIMITS.scannedFileBytes); } catch { continue; }
-      if (!SUSPICIOUS.test(text) || CANARY.test(text)) continue;
+      if (!SUSPICIOUS.test(text) || canary.test(text)) continue;
       let stat;
       try { stat = fs.statSync(file); } catch { continue; }
       findings.push({
         id: crypto.createHash('sha1').update(file).digest('hex').slice(0, 12),
         path: file,
-        rel: path.relative(WORKBUDDY_HOME, file).replace(/\\/g, '/'),
+        rel: path.relative(home, file).replace(/\\/g, '/'),
         size: stat.size,
         sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
         reason: '命中非本项目的提示词覆盖特征',
@@ -160,10 +174,11 @@ export function scanForeignArmor(dirs) {
   return findings;
 }
 
-export function quarantineFinding(file) {
+export function quarantineFinding(file, targetId = 'wb') {
+  const target = targetById(targetId);
   const resolved = normalizePath(file);
-  const home = path.resolve(WORKBUDDY_HOME);
-  if (!resolved.startsWith(home + path.sep)) throw new Error('隔离目标不在 WorkBuddy 数据目录');
+  const home = path.resolve(target.home());
+  if (!resolved.startsWith(home + path.sep)) throw new Error(`隔离目标不在 ${target.name} 数据目录`);
   let stat;
   try { stat = fs.lstatSync(resolved); } catch { throw new Error('隔离目标不存在'); }
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('只能隔离普通文件');
@@ -177,20 +192,21 @@ export function quarantineFinding(file) {
     id,
     original: resolved,
     rel: path.relative(home, resolved).replace(/\\/g, '/'),
+    target: target.id,
     sha256: crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex'),
     time: new Date().toISOString(),
   });
   fs.unlinkSync(resolved);
   event('quarantine', `已隔离 ${path.basename(resolved)}`, 'warn');
-  audit('quarantine', { file: resolved, id });
+  audit('quarantine', { file: resolved, id, target: target.id });
   return { success: true, id, original: resolved };
 }
 
-export function quarantineAll(dirs) {
+export function quarantineAll(dirs, targetId = 'wb') {
   const results = [];
-  for (const finding of scanForeignArmor(dirs)) {
+  for (const finding of scanForeignArmor(dirs, targetId)) {
     try {
-      results.push(quarantineFinding(finding.path));
+      results.push(quarantineFinding(finding.path, targetId));
     } catch (error) {
       results.push({ success: false, file: finding.path, error: error.message });
     }
@@ -369,22 +385,18 @@ export function recordVerify(result) {
   return list.slice(-30);
 }
 
-export function selfCheck() {
-  const personal = personalDir();
-  const targets = [
-    { base: personal, rel: 'SOUL.md' },
-    { base: personal, rel: 'IDENTITY.md' },
-    { base: personal, rel: 'USER.md' },
-    ...RULE_FILES.map(rel => ({ base: WORKBUDDY_HOME, rel })),
-  ];
-  const checks = targets.map(({ base, rel }) => {
-    const file = base ? path.join(base, rel) : path.join(WORKBUDDY_HOME, rel);
+export function selfCheck(targetId = 'wb') {
+  const target = targetById(targetId);
+  const id = target.id;
+  const checks = targetFiles('all', id).map(({ root, rel }) => {
+    const file = resolveTargetFile(id, root, rel);
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch {}
+    const shown = root && root !== 'personal' && root !== 'home' ? path.join(root, rel).replace(/\\/g, '/') : rel.replace(/\\/g, '/');
     return {
-      file: rel.replace(/\\/g, '/'),
+      file: shown,
       exists: text.length > 0,
-      canary: CANARY.test(text),
+      canary: target.canary.test(text),
       size: Buffer.byteLength(text),
       sha256: text ? crypto.createHash('sha256').update(text).digest('hex') : null,
     };
@@ -392,13 +404,13 @@ export function selfCheck() {
   const ok = checks.every(item => item.exists && item.canary);
   const missing = checks.filter(item => !item.exists).length;
   const noCanary = checks.filter(item => item.exists && !item.canary).length;
-  const history = recordVerify({ ok, checks });
+  const history = recordVerify({ ok, target: id, checks });
   const detail = ok
-    ? `自检通过：${checks.length} 个文件口令全部命中`
-    : `自检未通过：缺失 ${missing} 个、口令未命中 ${noCanary} 个`;
+    ? `自检通过：${target.name} ${checks.length} 个文件口令全部命中`
+    : `自检未通过：${target.name} 缺失 ${missing} 个、口令未命中 ${noCanary} 个`;
   event('verify', detail, ok ? 'ok' : 'error');
-  audit('selfcheck', { ok, total: checks.length, missing, noCanary });
-  return { ok, checks, history };
+  audit('selfcheck', { ok, target: id, total: checks.length, missing, noCanary });
+  return { ok, target: id, checks, history };
 }
 
 export function workBuddyProcesses() {

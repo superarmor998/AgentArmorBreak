@@ -882,7 +882,7 @@ export function createConsoleServer(opts = {}) {
     }
 
     
-    if (pathname === '/api/system/dirs' && method === 'GET') return sendJson(res, { dirs: dataDirs() });
+    if (pathname === '/api/system/dirs' && method === 'GET') return sendJson(res, { dirs: dataDirs(url.searchParams.get('target') || 'wb') });
     if (pathname === '/api/events' && method === 'GET') {
       return sendJson(res, { events: events(Number(url.searchParams.get('limit')) || 100) });
     }
@@ -891,7 +891,10 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, { events: events(100), entry: event('ui', String(body.message || '操作').slice(0, 200)) });
     }
     if (pathname === '/api/events/stream' && method === 'GET') return streamEvents(req, res);
-    if (pathname === '/api/selfcheck' && method === 'POST') return sendJson(res, selfCheck());
+    if (pathname === '/api/selfcheck' && method === 'POST') {
+      const body = await readJson(req).catch(() => ({}));
+      return sendJson(res, selfCheck(body.target || url.searchParams.get('target') || 'wb'));
+    }
     if (pathname === '/api/doctor' && method === 'GET') return sendJson(res, await runDoctor());
     if (pathname === '/api/guard' && method === 'GET') return sendJson(res, guardStatus());
     if (pathname === '/api/integrity' && method === 'GET') {
@@ -940,13 +943,15 @@ export function createConsoleServer(opts = {}) {
     
     if (pathname === '/api/armor/scan' && method === 'POST') {
       const body = await readJson(req);
-      const findings = scanForeignArmor(body.dirs);
+      const targetId = body.target || url.searchParams.get('target') || 'wb';
+      const findings = scanForeignArmor(body.dirs, targetId);
       event('scan', `外部配置扫描：${findings.length} 项`, findings.length ? 'warn' : 'info');
-      return sendJson(res, { findings, dirs: dataDirs() });
+      return sendJson(res, { findings, dirs: dataDirs(targetId) });
     }
     if (pathname === '/api/armor/quarantine' && method === 'POST') {
       const body = await readJson(req);
-      const result = await guard(() => (body.file ? quarantineFinding(body.file) : quarantineAll(body.dirs)));
+      const targetId = body.target || url.searchParams.get('target') || 'wb';
+      const result = await guard(() => (body.file ? quarantineFinding(body.file, targetId) : quarantineAll(body.dirs, targetId)));
       return sendJson(res, body.file ? result : { results: result });
     }
     if (pathname === '/api/armor/quarantine/list' && method === 'GET') return sendJson(res, { items: quarantineList() });

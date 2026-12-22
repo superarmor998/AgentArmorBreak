@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.37.1.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.1/AgentArmorBreak-v1.37.1.exe) |
-| Size | 94,898,336 bytes (90.5 MB) |
-| SHA-256 | `dedcd2631f5e3c9d0fd583c74bd15e413151dfefc52414b18f2865061282f9cc` |
+| File | [`AgentArmorBreak-v1.37.2.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.2/AgentArmorBreak-v1.37.2.exe) |
+| Size | 94,961,312 bytes (90.6 MB) |
+| SHA-256 | `2b61d572705de11f0afd456b44cfc7807788885639ae0efa4f9672794f31bbc4` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.37.1.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.37.2.exe SHA256`.
 
 ## 📑 Contents
 
@@ -112,17 +112,13 @@ scroll the text to the bottom. Until you confirm, every business action is unava
 
 ![Terms](assets/01-terms.png)
 
-### 3️⃣ Read the overview
+### 3️⃣ Navigation home and per-agent console
 
-The dashboard shows injected layers `4/4`, prompt status "active", the number of local WorkBuddy
-processes, and five checkpoints for template / rules / memory / environment / self-check layers.
+The **navigation home** lists every installed agent tool (WorkBuddy, DeepSeek Harness and others) as a card with install state, injected layers and data directory. Click **Enter console** to open that agent's own console; undetected targets sit under a collapsible section, and **Inject all installed agents** at the top writes to each installed client in turn. Below the cards, **Local tools & diagnostics** (version/update, toolbox, logs, reply scoring, environment doctor) is shared across agents.
 
-The top nav switches between **Overview / Write config / Protection / Toolbox**; the right side
-shows connection state, clock and version.
+The console only serves the current agent: its header shows the name, write state and data directory, target tabs switch agents, and **Back to navigation** returns to the home page. Overview, write config, protection and self-check are all scoped to the current target; the DSH console checks `AGENTS.md` plus the persona/section layers under `wbps/`, and WorkBuddy-only process controls are disabled there.
 
-"Write config" renders both clients as cards: one click on a card writes to that client, and
-"Write all" at the top writes to every installed client. Cards show install state, injected layer
-count and data directory; advanced parameters live in a collapsible section.
+The top nav switches between **Overview / Write config / Protection / Self-check**; the right side shows connection state, clock and version. Write config injects the current agent's layers in order; advanced parameters live in a collapsible section.
 
 Under the hood the layers are still written in injection order (the index is the order):
 

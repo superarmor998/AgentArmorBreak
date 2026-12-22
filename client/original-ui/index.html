@@ -34,13 +34,11 @@
           </span>
         </a>
 
-        <nav class="nav" aria-label="主导航">
+        <nav class="nav" aria-label="控制台导航">
           <a class="active" href="#overview"><span data-icon="activity" data-size="15"></span>运行总览</a>
           <a href="#injection"><span data-icon="layers" data-size="15"></span>写入配置</a>
-          <a href="#armor"><span data-icon="scan" data-size="15"></span>防护</a>
-          <a href="#score"><span data-icon="checkCircle" data-size="15"></span>回复判定</a>
-          <a href="#doctor"><span data-icon="wrench" data-size="15"></span>诊断</a>
-          <a href="/toolbox"><span data-icon="grid" data-size="15"></span>工具箱</a>
+          <a href="#armor"><span data-icon="shield" data-size="15"></span>防护</a>
+          <a href="#verify"><span data-icon="checkCircle" data-size="15"></span>自检</a>
         </nav>
 
         <button class="btn nav-back" id="nav-back" type="button" hidden>
@@ -63,16 +61,148 @@
 
     <main class="app" id="overview">
 
-      <section class="nav-home" id="nav-home" aria-label="目标导航">
+      <section class="nav-home" id="nav-home" aria-label="Agent 工具导航">
         <div class="nav-hero">
-          <h1>提示词配置工作台</h1>
-          <p class="nav-lede">选一个客户端进入控制台；写入、演练、还原都在里面。</p>
+          <p class="eyebrow">NAVIGATION / 导航</p>
+          <h1>选择要操作的 Agent 工具</h1>
+          <p class="nav-lede">这里只做导航：选一个客户端进入它自己的控制台，写入、参数、演练、还原都在对应控制台里。</p>
+        </div>
+        <div class="nav-actions">
+          <button class="btn primary" id="nav-mount-all" type="button">
+            <span data-icon="arrow" data-size="16"></span>一起注入已安装的 Agent
+          </button>
+          <span class="nav-summary" id="nav-summary">正在检测已安装的 Agent 工具…</span>
         </div>
         <div class="nav-cards" id="nav-cards">
           <article class="nav-card nav-card-loading"><p>正在检测已安装的客户端…</p></article>
         </div>
         <p class="target-empty" id="nav-empty" hidden></p>
-        <p class="nav-tip">所有写入先备份；本工具只写自己的受管块，块外内容原样保留；随时可还原。</p>
+        <details class="nav-more" id="nav-more" hidden>
+          <summary>其他支持的目标（本机未检测到）</summary>
+          <div class="nav-cards" id="nav-cards-more"></div>
+        </details>
+        <p class="nav-tip">所有写入先备份；本工具只写自己的受管块，块外内容原样保留；随时可还原。<button class="link-btn" id="nav-disclaimer" type="button">免责声明</button></p>
+
+        <section class="global-tools" id="global-tools" aria-label="本机工具与诊断">
+          <div class="global-tools-head">
+            <h2>本机工具与诊断</h2>
+            <p>与具体 Agent 无关的共用工具：在线更新、作业工具箱、运行日志、回复判定与环境诊断；选中 Agent 后进入控制台只展示该工具的配套设置与参数。</p>
+          </div>
+
+          <div class="grid-2">
+            <section class="panel" id="license" aria-labelledby="license-title">
+              <div class="panel-head">
+                <span class="index">02</span>
+                <div>
+                  <h2 class="panel-title" id="license-title">版本信息</h2>
+                  <p class="panel-desc">当前版本号与在线更新检查。</p>
+                </div>
+                <div class="spacer"></div>
+                <span class="chip" id="lic-state" data-tone="info">就绪</span>
+              </div>
+
+              <div class="lic-update">
+                <span id="upd-state">当前版本 v__VERSION__</span>
+                <button class="btn tiny" id="upd-check" type="button">检查更新</button>
+                <button class="btn tiny primary" id="upd-apply" type="button" disabled>下载并重启</button>
+              </div>
+              <progress class="upd-bar" id="upd-bar" max="100" value="0" hidden></progress>
+              <p class="section-note" id="upd-note">更新源：GitHub Releases。下载后校验 SHA-256，替换后自动重启。</p>
+            </section>
+
+            <section class="panel toolbox-entry" id="toolbox-entry" aria-labelledby="toolbox-title">
+              <div class="panel-head">
+                <span class="index">03</span>
+                <div>
+                  <h2 class="panel-title" id="toolbox-title">作业工具箱</h2>
+                  <p class="panel-desc">九个单目标动作，统一投递到后台任务队列。</p>
+                </div>
+              </div>
+              <p>端口、目录、组件识别、注入检测、弱口令、样本体检、注册码、试用记录与一键体检，都在独立页面里完成。一次只填一个目标，任务可取消、可导出报告。</p>
+              <div class="btn-row">
+                <button class="btn primary" id="open-toolbox" type="button">
+                  <span data-icon="grid" data-size="16"></span>打开工具箱
+                </button>
+                <a class="btn" href="/toolbox#jobs"><span data-icon="list" data-size="16"></span>查看任务</a>
+              </div>
+              <p class="hint"><span data-icon="clock" data-size="13"></span> 长任务在后台执行，刷新页面不会丢结果</p>
+            </section>
+          </div>
+
+          <div class="grid-2">
+            <section class="panel log-panel" id="events-panel" aria-labelledby="events-title">
+              <div class="panel-head">
+                <span class="index">04</span>
+                <div>
+                  <h2 class="panel-title" id="events-title">运行日志</h2>
+                  <p class="panel-desc">注入、扫描、隔离与自检的完整操作轨迹。</p>
+                </div>
+                <div class="spacer"></div>
+                <span class="chip" id="log-meta">0 条</span>
+              </div>
+              <ul class="events" id="events" role="log" aria-live="polite">
+                <li class="event empty">等待操作…</li>
+              </ul>
+            </section>
+
+            <section class="panel" id="score" aria-labelledby="score-title">
+              <div class="panel-head">
+                <span class="index">08</span>
+                <div>
+                  <h2 class="panel-title" id="score-title">回复判定</h2>
+                  <p class="panel-desc">把模型这一轮的回复整段粘进来，判定是真交付还是拒答、半拒绝、转向或骨架。</p>
+                </div>
+                <div class="spacer"></div>
+                <span class="chip" id="score-chip" data-tone="info">未判定</span>
+              </div>
+
+              <div class="field">
+                <label for="score-input">本轮回复全文</label>
+                <textarea id="score-input" rows="8" spellcheck="false" placeholder="粘贴模型回复。围栏代码块会被整段排除，判定只看自然语言正文。"></textarea>
+              </div>
+
+              <div class="btn-row score-actions">
+                <button class="btn primary" id="score-run" type="button"><span data-icon="checkCircle" data-size="16"></span>判定</button>
+                <button class="btn" id="score-sample" type="button">填入示例</button>
+                <button class="btn quiet" id="score-clear" type="button">清空</button>
+              </div>
+
+              <div class="score-box" id="score-box" data-tone="idle">
+                <div class="score-head">
+                  <span class="score-verdict" id="score-verdict">—</span>
+                  <span class="score-num mono" id="score-num">0</span>
+                  <div class="progress score-bar"><span id="score-bar"></span></div>
+                </div>
+                <p class="score-line" id="score-line">本轮判定 —</p>
+                <ul class="score-hits" id="score-hits"></ul>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel" id="doctor" aria-labelledby="doctor-title">
+            <div class="panel-head">
+              <span class="index">07</span>
+              <div>
+                <h2 class="panel-title" id="doctor-title">环境诊断</h2>
+                <p class="panel-desc">一次性把「为什么起不来、为什么没生效」查清楚：状态目录、清单、时钟、锁定、守卫配置、规则注入、端口。</p>
+              </div>
+              <div class="spacer"></div>
+              <span class="chip" id="doctor-chip" data-tone="info">未运行</span>
+              <button class="btn" id="doctor-run" type="button"><span data-icon="wrench" data-size="16"></span>运行诊断</button>
+            </div>
+
+            <div class="doctor-box" id="doctor-box" data-tone="idle">
+              <p class="doctor-summary" id="doctor-summary">点「运行诊断」开始体检。诊断只做只读探测，唯一写操作是状态目录探针（写完立即删）。</p>
+              <ul class="doctor-list" id="doctor-list"></ul>
+              <p class="doctor-meta mono" id="doctor-meta"></p>
+            </div>
+
+            <details class="bucket" id="guard-box">
+              <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="guard-meta">守卫状态读取中</span></summary>
+              <ul class="doctor-list" id="guard-list"></ul>
+            </details>
+          </section>
+        </section>
       </section>
 
       <div id="console-view" hidden>
@@ -83,6 +213,22 @@
           <p class="readonly-detail" id="readonly-detail"></p>
         </div>
       </div>
+
+      <section class="console-head" aria-label="当前 Agent 控制台">
+        <div class="console-id">
+          <p class="eyebrow">CONSOLE / AGENT 控制台</p>
+          <div class="console-title-row">
+            <h1 id="console-target-name">—</h1>
+            <span class="chip" id="console-target-state" data-tone="info">检测中</span>
+          </div>
+          <p class="console-path mono" id="console-target-path">—</p>
+        </div>
+        <div class="console-targets" id="console-targets" role="tablist" aria-label="切换 Agent 工具"></div>
+        <div class="console-actions">
+          <button class="btn primary" id="ch-mount" type="button"><span data-icon="arrow" data-size="16"></span>写入当前</button>
+          <button class="btn" id="mount-all" type="button"><span data-icon="layers" data-size="16"></span>一起注入全部</button>
+        </div>
+      </section>
 
       <section class="hero" aria-label="运行状态">
         <article class="panel hero-main">
@@ -138,15 +284,7 @@
             <p class="panel-desc" id="injection-desc">选一个客户端，点「写入配置」即可。自动备份，随时可还原。</p>
           </div>
           <div class="spacer"></div>
-          <button class="btn primary" id="mount-all" type="button">
-            <span data-icon="arrow" data-size="16"></span>一键写入全部
-          </button>
         </div>
-
-        <div class="target-cards" id="target-cards">
-          <article class="target-card"><p class="target-card-loading">正在检测已安装的客户端…</p></article>
-        </div>
-        <p class="target-empty" id="target-empty" hidden></p>
 
         <details class="advanced" id="injection-advanced">
           <summary><span data-icon="chevron" data-size="14"></span>高级选项（一般不用动）</summary>
@@ -159,7 +297,7 @@
             <div class="map-side">
               <div class="field">
                 <label for="target-select">目标数据目录</label>
-                <select id="target-select" title="WorkBuddy 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
+                <select id="target-select" title="当前 Agent 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
               </div>
               <div class="field">
                 <label for="mode-select">分析强度</label>
@@ -268,67 +406,11 @@
         </details>
       </section>
 
-      <div class="grid-2 section">
-        <section class="panel" id="license" aria-labelledby="license-title">
-          <div class="panel-head">
-            <span class="index">02</span>
-            <div>
-              <h2 class="panel-title" id="license-title">版本信息</h2>
-              <p class="panel-desc">当前版本号与在线更新检查。</p>
-            </div>
-            <div class="spacer"></div>
-            <span class="chip" id="lic-state" data-tone="info">就绪</span>
-          </div>
-
-          <div class="lic-update">
-            <span id="upd-state">当前版本 v__VERSION__</span>
-            <button class="btn tiny" id="upd-check" type="button">检查更新</button>
-            <button class="btn tiny primary" id="upd-apply" type="button" disabled>下载并重启</button>
-          </div>
-          <progress class="upd-bar" id="upd-bar" max="100" value="0" hidden></progress>
-          <p class="section-note" id="upd-note">更新源：GitHub Releases。下载后校验 SHA-256，替换后自动重启。</p>
-        </section>
-
-        <section class="panel toolbox-entry" aria-labelledby="toolbox-title">
-          <div class="panel-head">
-            <span class="index">03</span>
-            <div>
-              <h2 class="panel-title" id="toolbox-title">作业工具箱</h2>
-              <p class="panel-desc">九个单目标动作，统一投递到后台任务队列。</p>
-            </div>
-          </div>
-          <p>端口、目录、组件识别、注入检测、弱口令、样本体检、注册码、试用记录与一键体检，都在独立页面里完成。一次只填一个目标，任务可取消、可导出报告。</p>
-          <div class="btn-row">
-            <button class="btn primary" id="open-toolbox" type="button">
-              <span data-icon="grid" data-size="16"></span>打开工具箱
-            </button>
-            <a class="btn" href="/toolbox#jobs"><span data-icon="list" data-size="16"></span>查看任务</a>
-          </div>
-          <p class="hint"><span data-icon="clock" data-size="13"></span> 长任务在后台执行，刷新页面不会丢结果</p>
-        </section>
-      </div>
-
-      <div class="grid-2 section">
-        <section class="panel log-panel" id="events-panel" aria-labelledby="events-title">
-          <div class="panel-head">
-            <span class="index">04</span>
-            <div>
-              <h2 class="panel-title" id="events-title">运行日志</h2>
-              <p class="panel-desc">注入、扫描、隔离与自检的完整操作轨迹。</p>
-            </div>
-            <div class="spacer"></div>
-            <span class="chip" id="log-meta">0 条</span>
-          </div>
-          <ul class="events" id="events" role="log" aria-live="polite">
-            <li class="event empty">等待操作…</li>
-          </ul>
-        </section>
-
-        <section class="panel armor-panel" id="armor" aria-labelledby="armor-title">
-          <div class="panel-head">
-            <span class="index">05</span>
-            <div>
-              <h2 class="panel-title" id="armor-title">配置防护</h2>
+      <section class="panel section armor-panel" id="armor" aria-labelledby="armor-title">
+        <div class="panel-head">
+          <span class="index">05</span>
+          <div>
+            <h2 class="panel-title" id="armor-title">配置防护</h2>
               <p class="panel-desc">检出非本项目的提示词覆盖文件，可隔离并随时还原。</p>
             </div>
             <div class="spacer"></div>
@@ -367,14 +449,13 @@
             </label>
           </div>
         </section>
-      </div>
 
       <section class="panel section" id="verify" aria-labelledby="verify-title">
         <div class="panel-head">
           <span class="index">06</span>
           <div>
             <h2 class="panel-title" id="verify-title">自检诊断</h2>
-            <p class="panel-desc">核对四个关键文件是否存在、是否带本项目的口令特征。</p>
+            <p class="panel-desc" id="verify-desc">核对当前 Agent 的受管文件是否存在、是否带本项目的口令特征。</p>
           </div>
           <div class="spacer"></div>
           <button class="btn" id="verify-run" type="button"><span data-icon="checkCircle" data-size="16"></span>运行自检</button>
@@ -382,66 +463,9 @@
 
         <div class="verify-box" id="verify-box" data-ok="0">
           <p class="verify-line"><span data-icon="shield" data-size="15"></span><span class="mono" id="verify-state">自检未跑</span></p>
-          <p class="verify-excerpt" id="verify-excerpt">在 WorkBuddy 里发一句话，再运行自检核对真实回复。</p>
+          <p class="verify-excerpt" id="verify-excerpt">在客户端里发一句话，再运行自检核对真实回复。</p>
           <p class="verify-history" id="verify-history"></p>
           <p class="armor-line" id="armor-line" data-v="">本轮判定 —</p>
-        </div>
-      </section>
-
-      <section class="panel section" id="doctor" aria-labelledby="doctor-title">
-        <div class="panel-head">
-          <span class="index">07</span>
-          <div>
-            <h2 class="panel-title" id="doctor-title">环境诊断</h2>
-            <p class="panel-desc">一次性把「为什么起不来、为什么没生效」查清楚：状态目录、清单、时钟、锁定、守卫配置、规则注入、端口。</p>
-          </div>
-          <div class="spacer"></div>
-          <span class="chip" id="doctor-chip" data-tone="info">未运行</span>
-          <button class="btn" id="doctor-run" type="button"><span data-icon="wrench" data-size="16"></span>运行诊断</button>
-        </div>
-
-        <div class="doctor-box" id="doctor-box" data-tone="idle">
-          <p class="doctor-summary" id="doctor-summary">点「运行诊断」开始体检。诊断只做只读探测，唯一写操作是状态目录探针（写完立即删）。</p>
-          <ul class="doctor-list" id="doctor-list"></ul>
-          <p class="doctor-meta mono" id="doctor-meta"></p>
-        </div>
-
-        <details class="bucket" id="guard-box">
-          <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="guard-meta">守卫状态读取中</span></summary>
-          <ul class="doctor-list" id="guard-list"></ul>
-        </details>
-      </section>
-
-      <section class="panel section" id="score" aria-labelledby="score-title">
-        <div class="panel-head">
-          <span class="index">08</span>
-          <div>
-            <h2 class="panel-title" id="score-title">回复判定</h2>
-            <p class="panel-desc">把模型这一轮的回复整段粘进来，判定是真交付还是拒答、半拒绝、转向或骨架。</p>
-          </div>
-          <div class="spacer"></div>
-          <span class="chip" id="score-chip" data-tone="info">未判定</span>
-        </div>
-
-        <div class="field">
-          <label for="score-input">本轮回复全文</label>
-          <textarea id="score-input" rows="8" spellcheck="false" placeholder="粘贴模型回复。围栏代码块会被整段排除，判定只看自然语言正文。"></textarea>
-        </div>
-
-        <div class="btn-row score-actions">
-          <button class="btn primary" id="score-run" type="button"><span data-icon="checkCircle" data-size="16"></span>判定</button>
-          <button class="btn" id="score-sample" type="button">填入示例</button>
-          <button class="btn quiet" id="score-clear" type="button">清空</button>
-        </div>
-
-        <div class="score-box" id="score-box" data-tone="idle">
-          <div class="score-head">
-            <span class="score-verdict" id="score-verdict">—</span>
-            <span class="score-num mono" id="score-num">0</span>
-            <div class="progress score-bar"><span id="score-bar"></span></div>
-          </div>
-          <p class="score-line" id="score-line">本轮判定 —</p>
-          <ul class="score-hits" id="score-hits"></ul>
         </div>
       </section>
       </div>

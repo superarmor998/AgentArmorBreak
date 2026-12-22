@@ -19,6 +19,7 @@
   function setView(view) {
     state.view = view === 'console' ? 'console' : 'nav';
     localStorage.setItem('inject-view', state.view);
+    document.body.dataset.view = state.view;
     const home = $('nav-home');
     const consoleView = $('console-view');
     const back = $('nav-back');
@@ -79,7 +80,7 @@
     const [status, plan, dirsResult] = await Promise.all([
       api(`/injection/status${query}`),
       api(`/injection/plan${query}`),
-      api('/system/dirs').catch(() => ({ dirs: [] })),
+      api(`/system/dirs?target=${encodeURIComponent(state.target)}`).catch(() => ({ dirs: [] })),
     ]);
     state.status = status;
     state.plan = plan;
@@ -1350,39 +1351,130 @@
   }
 
   
-  function renderNavCards() {
-    const box = $('nav-cards');
-    if (!box) return;
-    if (!state.targets.length) {
-      box.innerHTML = '';
-      const empty = $('nav-empty');
-      if (empty) {
-        empty.hidden = false;
-        empty.textContent = '未检测到可写入的客户端。先启动一次 WorkBuddy 或 DeepSeek Harness，再刷新本页。';
-      }
-      return;
-    }
-    box.innerHTML = state.targets.map(item => {
-      const done = item.counts.total > 0 && item.counts.injected >= item.counts.total;
-      const partial = !done && item.counts.injected > 0;
-      const tone = !item.available ? 'muted' : done ? 'ok' : partial ? 'warn' : 'info';
-      const label = !item.available ? '未检测到' : done ? '已写入' : partial ? `部分 ${item.counts.injected}/${item.counts.total}` : '未写入';
-      const glyph = item.id === 'wb' ? 'W' : 'D';
-      return `
-      <article class="nav-card" data-id="${esc(item.id)}" data-available="${item.available ? '1' : '0'}">
-        <div class="nav-card-icon"><span class="nav-glyph">${glyph}</span></div>
-        <h3>${esc(item.name)}</h3>
+  function targetState(item) {
+    const total = item?.counts?.total || 0;
+    const injected = item?.counts?.injected || 0;
+    const done = total > 0 && injected >= total;
+    const partial = !done && injected > 0;
+    if (!item?.available) return { done: false, partial: false, tone: 'muted', label: '未检测到', total, injected };
+    return {
+      done,
+      partial,
+      tone: done ? 'ok' : partial ? 'warn' : 'info',
+      label: done ? '已写入' : partial ? `部分 ${injected}/${total}` : '未写入',
+      total,
+      injected,
+    };
+  }
+
+  function targetGlyph(item) {
+    if (item.id === 'wb') return 'W';
+    if (item.id === 'dsh') return 'D';
+    return (item.name || '?').trim().slice(0, 1).toUpperCase();
+  }
+
+  function navCard(item) {
+    const st = targetState(item);
+    return `
+      <article class="nav-card" data-id="${esc(item.id)}" data-available="${item.available ? '1' : '0'}" data-tone="${st.tone}">
+        <div class="nav-card-icon"><span class="nav-glyph">${esc(targetGlyph(item))}</span></div>
+        <div class="nav-card-head">
+          <h3>${esc(item.name)}</h3>
+          <span class="chip" data-tone="${st.tone}">${st.label}</span>
+        </div>
         <p class="nav-card-desc">${esc(item.summary || '')}</p>
+        <p class="nav-card-path mono">${esc(item.home || '—')}</p>
         <div class="nav-card-foot">
-          <span class="chip" data-tone="${tone}">${label}</span>
+          <span class="nav-card-meta">${item.layers.length} 层 · 已写入 ${st.injected}/${st.total}</span>
           <button class="btn ${item.available ? 'primary' : ''}" type="button" data-enter="${esc(item.id)}"${item.available ? '' : ' disabled'}>
             ${item.available ? '进入控制台' : '未安装'}
           </button>
         </div>
       </article>`;
-    }).join('');
+  }
+
+  
+  function renderNavCards() {
+    const box = $('nav-cards');
+    if (!box) return;
+    const all = state.targets || [];
+    const ready = all.filter(item => item.available);
+    const rest = all.filter(item => !item.available);
     const empty = $('nav-empty');
-    if (empty) empty.hidden = true;
+    const more = $('nav-more');
+    const moreBox = $('nav-cards-more');
+    const summary = $('nav-summary');
+    const mountAllBtn = $('nav-mount-all');
+
+    if (!all.length) {
+      box.innerHTML = '<article class="nav-card nav-card-loading"><p>正在检测已安装的客户端…</p></article>';
+      if (more) more.hidden = true;
+      if (empty) empty.hidden = true;
+      if (summary) summary.textContent = '正在检测已安装的 Agent 工具…';
+      if (mountAllBtn) mountAllBtn.disabled = true;
+      return;
+    }
+
+    box.innerHTML = ready.map(navCard).join('');
+    if (empty) {
+      empty.hidden = ready.length > 0;
+      empty.textContent = ready.length ? '' : '未检测到已安装的 Agent 工具。先安装并启动 WorkBuddy 或 DeepSeek Harness，再回来刷新。';
+    }
+    if (moreBox) moreBox.innerHTML = rest.map(navCard).join('');
+    if (more) {
+      more.hidden = rest.length === 0;
+      const title = more.querySelector('summary');
+      if (title) title.textContent = `其他支持的目标（本机未检测到 ${rest.length} 个）`;
+    }
+    const done = ready.filter(item => targetState(item).done).length;
+    if (summary) {
+      summary.textContent = ready.length
+        ? `检测到 ${ready.length} 个已安装：${ready.map(item => item.name).join('、')}；已写入 ${done}/${ready.length}`
+        : '未检测到已安装的 Agent 工具';
+    }
+    if (mountAllBtn) {
+      mountAllBtn.disabled = ready.length === 0;
+      mountAllBtn.title = ready.length ? `依次写入 ${ready.map(item => item.name).join('、')}` : '没有检测到已安装的 Agent 工具';
+    }
+  }
+
+  
+  function renderConsoleHead() {
+    const all = state.targets || [];
+    const current = all.find(item => item.id === state.target) || null;
+    const name = current?.name || state.status?.targetName || '—';
+    setText('console-target-name', name);
+    const st = current ? targetState(current) : { tone: current ? 'info' : 'info', label: state.status ? '已连接' : '检测中' };
+    const chip = $('console-target-state');
+    if (chip) {
+      chip.textContent = st.label;
+      chip.dataset.tone = st.tone;
+    }
+    setText('console-target-path', current?.home || '—');
+
+    const tabs = $('console-targets');
+    if (tabs) {
+      const ready = all.filter(item => item.available);
+      tabs.innerHTML = ready.map(item => {
+        const s = targetState(item);
+        const active = item.id === state.target;
+        return `<button class="console-tab${active ? ' active' : ''}" type="button" role="tab" aria-selected="${active}" data-switch="${esc(item.id)}">
+          <span class="console-tab-glyph">${esc(targetGlyph(item))}</span>
+          <span class="console-tab-text"><strong>${esc(item.name)}</strong><small>${item.layers.length} 层 · ${esc(s.label)}</small></span>
+        </button>`;
+      }).join('');
+      tabs.hidden = ready.length <= 1;
+    }
+
+    
+    const wbOnly = state.target !== 'wb';
+    for (const id of ['act-restart', 'act-start']) {
+      const node = $(id);
+      if (!node) continue;
+      node.disabled = wbOnly;
+      node.title = wbOnly ? '进程启停只作用于 WorkBuddy，当前目标请自行重启客户端' : '';
+    }
+    document.body.dataset.target = state.target;
   }
 
   async function enterConsole(id) {
@@ -1392,9 +1484,12 @@
       toast(`${item.name} 未检测到，先安装并启动一次客户端`, true);
       return;
     }
+    const changed = state.target !== id;
     state.target = id;
     localStorage.setItem('inject-target', id);
     setView('console');
+    renderConsoleHead();
+    if (changed) window.scrollTo({ top: 0, behavior: 'smooth' });
     try {
       await loadStatus();
       await loadInjectTargets();
@@ -1440,7 +1535,10 @@
     const current = state.targets.find(item => item.id === state.target);
     if (!current || !current.available) {
       const firstReady = state.targets.find(item => item.available);
-      if (firstReady) state.target = firstReady.id;
+      if (firstReady) {
+        state.target = firstReady.id;
+        localStorage.setItem('inject-target', state.target);
+      }
     }
 
     box.innerHTML = state.targets.map(item => {
@@ -1469,6 +1567,7 @@
     if (empty) empty.hidden = true;
     const all = $('mount-all');
     if (all) all.disabled = !state.targets.some(item => item.available);
+    renderConsoleHead();
   }
 
   function setVerifyMark(ok, text) {
@@ -1490,6 +1589,7 @@
   function renderStatus() {
     const { counts, pids, targetName } = state.status;
     const layers = state.status.layers || [];
+    renderConsoleHead();
     setText('stat-layers', `${counts.injected}/${counts.total}`);
     setText('stat-layers-note', layers.map(item => item.name).join(' / ') || '—');
     setText('stat-prompts', counts.injected ? '已生效' : '未注入');
@@ -1500,6 +1600,15 @@
       ? `${targetName || 'DSH'}：只写本工具自己的文件和 AGENTS.md 受管块，不动客户端已部署的其他插件。写入前自动备份，可随时还原。`
       : `${targetName || 'WorkBuddy'}：把四层配置写进客户端数据目录。写入前自动备份，可随时还原。`);
     setText('quick-desc', `把 ${layers.length} 层配置写进 ${targetName || '目标'} 的数据目录，写入后不自动重启，可手动修改文件后再重启生效。`);
+    
+    setText('headline', `${targetName || '目标'} 提示词控制台`);
+    const managed = layers.reduce((sum, layer) => sum + (layer.files?.length || 0), 0);
+    setText('verify-desc', state.status.target === 'dsh'
+      ? `核对 ${managed} 个受管文件与 AGENTS.md 受管块是否存在、是否带本项目的口令特征。`
+      : `核对 ${managed} 个受管文件（模板 / 规则 / 记忆 / 环境）是否存在、是否带本项目的口令特征。`);
+    setText('verify-excerpt', `在 ${targetName || '客户端'} 里发一句话，再运行自检核对真实回复。`);
+    const dirSelect = $('target-select');
+    if (dirSelect) dirSelect.title = `${targetName || '当前 Agent'} 的数据目录：会话、规则、记忆与隔离区都在这里`;
 
     
     const tracks = state.status.tracks || [];
@@ -1685,7 +1794,7 @@
         });
         if (!ok) return;
         try {
-          await post('/armor/quarantine', { file: button.dataset.quarantine });
+          await post('/armor/quarantine', { file: button.dataset.quarantine, target: state.target });
           toast('已移入隔离区');
           await scanArmor();
           await loadArmor();
@@ -1705,7 +1814,7 @@
     setText('purge-meta', '扫描中…');
     setBusy($('act-scan'), true);
     try {
-      const { findings } = await post('/armor/scan', { dirs: [dir] });
+      const { findings } = await post('/armor/scan', { dirs: [dir], target: state.target });
       renderFindings(findings || []);
       setText('purge-meta', `${(findings || []).length} 项`);
       if (!silent && (findings || []).length) toast(`发现 ${findings.length} 个可疑文件`);
@@ -1771,7 +1880,7 @@
     const buttons = [$('act-verify'), $('verify-run'), $('quick-verify')].filter(Boolean);
     buttons.forEach(button => setBusy(button, true));
     try {
-      const result = await post('/selfcheck');
+      const result = await post('/selfcheck', { target: state.target });
       setText('verify-state', result.ok ? '自检通过' : '自检未通过');
       $('verify-box').dataset.ok = result.ok ? '1' : '0';
       $('verify-excerpt').textContent = result.checks
@@ -2056,7 +2165,8 @@
       confirmText: '全部写入',
     });
     if (!ok) return;
-    setBusy($('mount-all'), true);
+    const buttons = [$('mount-all'), $('nav-mount-all')].filter(Boolean);
+    buttons.forEach(button => setBusy(button, true));
     const results = [];
     for (const item of targets) {
       try {
@@ -2069,7 +2179,7 @@
         results.push({ name: item.name, ok: false, count: 0, bad: 0, message: error.message });
       }
     }
-    setBusy($('mount-all'), false);
+    buttons.forEach(button => setBusy(button, false));
     const done = results.filter(item => item.ok);
     const failed = results.filter(item => !item.ok);
     const summary = [
@@ -2246,8 +2356,30 @@
         if (button) enterConsole(button.dataset.enter);
       });
     }
+    const consoleTabs = $('console-targets');
+    if (consoleTabs) {
+      consoleTabs.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-switch]');
+        if (!button || button.dataset.switch === state.target) return;
+        enterConsole(button.dataset.switch);
+      });
+    }
+    const chMount = $('ch-mount');
+    if (chMount) chMount.onclick = mount;
+    const navMountAll = $('nav-mount-all');
+    if (navMountAll) navMountAll.onclick = mountAll;
+
     const navBack = $('nav-back');
     if (navBack) navBack.onclick = backToNav;
+    
+    const brand = document.querySelector('.brand');
+    if (brand) {
+      brand.addEventListener('click', (event) => {
+        event.preventDefault();
+        if (state.view !== 'nav') backToNav();
+        else window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
     
     document.querySelectorAll('.nav a[href^="#"]').forEach(link => {
       link.addEventListener('click', () => {
@@ -2409,7 +2541,7 @@
     };
 
     $('open-toolbox').onclick = () => { location.href = '/toolbox'; };
-    $('act-disclaimer').onclick = async () => {
+    const openDisclaimer = async () => {
       try {
         const { text } = await api('/disclaimer');
         $('disclaimer-body').textContent = text;
@@ -2418,6 +2550,9 @@
         toast(error.message, true);
       }
     };
+    $('act-disclaimer').onclick = openDisclaimer;
+    const navDisclaimer = $('nav-disclaimer');
+    if (navDisclaimer) navDisclaimer.onclick = openDisclaimer;
     $('disclaimer-close').onclick = () => { $('disclaimer-modal').hidden = true; };
     $('disclaimer-modal').onclick = event => {
       if (event.target === $('disclaimer-modal')) $('disclaimer-modal').hidden = true;
@@ -2455,8 +2590,14 @@
     window.SA.hydrateIcons();
     bind();
     
-    const forcedView = new URLSearchParams(location.search).get('view');
+    const qs = new URLSearchParams(location.search);
+    const forcedView = qs.get('view');
     if (forcedView === 'console' || forcedView === 'nav') state.view = forcedView;
+    const forcedTarget = qs.get('target');
+    if (forcedTarget && /^[a-z0-9_-]+$/i.test(forcedTarget)) {
+      state.target = forcedTarget;
+      localStorage.setItem('inject-target', forcedTarget);
+    }
     setView(state.view);
     setInterval(() => { setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false })); }, 1000);
     setText('clock', new Date().toLocaleTimeString('zh-CN', { hour12: false }));

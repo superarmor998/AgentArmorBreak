@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.37.1.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.1/AgentArmorBreak-v1.37.1.exe) |
-| 体积 | 94,898,336 字节（90.5 MB） |
-| SHA-256 | `dedcd2631f5e3c9d0fd583c74bd15e413151dfefc52414b18f2865061282f9cc` |
+| 文件 | [`AgentArmorBreak-v1.37.2.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.2/AgentArmorBreak-v1.37.2.exe) |
+| 体积 | 94,961,312 字节（90.6 MB） |
+| SHA-256 | `2b61d572705de11f0afd456b44cfc7807788885639ae0efa4f9672794f31bbc4` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.37.1.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.37.2.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -128,16 +128,13 @@ node client/main.mjs --rebind     # 换硬件 / 克隆虚机后重绑本机一�
 
 ![使用条款页](assets/01-terms.png)
 
-### 3️⃣ 查看运行总览
+### 3️⃣ 导航首页与目标控制台
 
-进入工作台后先看总览：注入层命中率、提示词状态、运行实例数、系统层待补文件数，
-下方检查点对应各层文件与自检结果。
+进入后先到**导航首页**：已安装的 Agent 工具（WorkBuddy / DeepSeek Harness 等）各一张卡片，显示安装状态、已写入层数与数据目录。点卡片上的「进入控制台」进入该 Agent 专属控制台；未检测到的收在「其他支持的目标」折叠区；顶部「一起注入已安装的 Agent」对所有已安装客户端依次写入。导航首页下方是「本机工具与诊断」（版本信息与在线更新、作业工具箱、运行日志、回复判定、环境诊断），与具体 Agent 无关、共用一份。
 
-顶部导航可切换 **运行总览 / 写入配置 / 防护 / 工具箱**，右侧显示连接状态、时钟与版本号。
+目标控制台只服务当前 Agent：页头显示名称、写入状态与数据目录，目标标签可随时切换，左上「返回导航」回到首页。运行总览、写入配置、防护、自检都按当前目标计算；DSH 控制台只核对 `AGENTS.md` 受管块与 `wbps/` 下的人格层、区段层，WorkBuddy 专属的进程启停按钮自动禁用。
 
-「写入配置」面板把已安装客户端做成卡片：点卡片上的「写入配置」一步写入，
-顶部「一键写入全部」对所有已安装客户端各写一遍。卡片直接显示安装状态、已写入层数与数据目录，
-专业参数收在「高级选项」折叠区。
+顶部导航切换 **运行总览 / 写入配置 / 防护 / 自检**，右侧显示连接状态、时钟与版本号。「写入配置」把当前 Agent 的各层按注入顺序写入，专业参数收在「高级选项」折叠区。
 
 WorkBuddy 的四层按注入顺序写（序号即顺序）：
 
@@ -174,7 +171,7 @@ node client/main.mjs --system-tier-restore --yes # 回滚：按原地基准逐�
 
 ### 5️⃣ 写入配置
 
-先在面板顶部选目标（**WorkBuddy** / **DeepSeek Harness**），再点右侧「写入」（或底部 `M`）→ 弹出确认框 → 点「写入」。
+在控制台页头用目标标签确认当前 Agent（或在导航首页点卡片进入），再点「写入当前」（或底部 `M`）→ 弹出确认框 → 点「写入」。
 程序**先备份现有文件**，再按该目标的层顺序写入。只想看会改什么就点「演练」，演练不落盘。
 
 ![写入确认](assets/03-inject.png)

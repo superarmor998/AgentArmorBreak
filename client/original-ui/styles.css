@@ -1831,6 +1831,10 @@ dialog::backdrop {
   margin-top: 20px;
   font-size: 12px;
   color: var(--faint);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .nav-back {
   flex: 0 0 auto;
@@ -1840,6 +1844,198 @@ dialog::backdrop {
 }
 #console-view[hidden] {
   display: none;
+}
+body[data-view=nav] .actionbar {
+  display: none;
+}
+body[data-view=nav] .app {
+  padding-bottom: 48px;
+}
+body[data-view=nav] .nav {
+  display: none;
+}
+.nav-hero .eyebrow {
+  margin-bottom: 8px;
+}
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.nav-summary {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.nav-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nav-card-path {
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.nav-more {
+  margin-top: 18px;
+}
+.nav-more summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 6px 0;
+}
+.nav-more .nav-cards {
+  margin-top: 12px;
+}
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-deep);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.global-tools {
+  margin-top: 30px;
+  padding-top: 24px;
+  border-top: 1px dashed var(--line);
+}
+.global-tools-head {
+  margin-bottom: 16px;
+}
+.global-tools-head h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+.global-tools-head p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.global-tools .grid-2 + .grid-2,
+.global-tools .grid-2 + .panel {
+  margin-top: 18px;
+}
+.console-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 6px 0 18px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.console-id {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.console-id .eyebrow {
+  margin-bottom: 6px;
+}
+.console-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.console-title-row h1 {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.console-path {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.console-targets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.console-targets[hidden] {
+  display: none;
+}
+.console-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 7px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  text-align: left;
+  transition: background .15s ease, border-color .15s ease;
+}
+.console-tab:hover {
+  background: var(--surface);
+}
+.console-tab.active {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+}
+.console-tab-glyph {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  font-weight: 700;
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+.console-tab-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.console-tab-text strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.console-tab-text small {
+  font-size: 10.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.console-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .nav-hero h1 {
+    font-size: 24px;
+  }
+  .console-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .console-actions {
+    width: 100%;
+  }
+  .console-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 .maint-box {
   margin-top: 14px;
