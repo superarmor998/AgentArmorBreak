@@ -384,7 +384,7 @@ export function createConsoleServer(opts = {}) {
       if (action === 'restore') return sendJson(res, personaRestore(body.id || 'default', body.version));
       if (action === 'pin') return sendJson(res, personaPin(body.id || 'default', body.version));
       if (action === 'unpin') return sendJson(res, personaUnpin(body.id || 'default'));
-      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out, split: body.split === true }));
+      if (action === 'manifest') return sendJson(res, personaManifest({ ids: body.ids, source: body.source, exportPath: body.out, split: body.split === true, pinned: typeof body.pinned === 'boolean' ? body.pinned : undefined }));
       if (action === 'apply') {
         return sendJson(res, personaApply(body.id || 'default', {
           dryRun: Boolean(body.dryRun), targets: body.targets,
@@ -539,7 +539,15 @@ export function createConsoleServer(opts = {}) {
         }
       }
       if (action === 'history') {
-        return sendJson(res, configHistory(body.limit));
+        const okFilter = body.ok === true ? true : (body.ok === false ? false : undefined);
+        let result;
+        try {
+          result = configHistory(body.limit, { ok: okFilter, out: body.out });
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
+        }
+        if (result.exported) audit('config.history-export', { bytes: result.exported.bytes, filter: result.filter || 'all' });
+        return sendJson(res, result);
       }
       if (action === 'last') {
         return sendJson(res, configLast());

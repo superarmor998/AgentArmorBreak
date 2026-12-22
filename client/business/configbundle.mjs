@@ -625,13 +625,35 @@ export function configLast() {
   };
 }
 
-export function configHistory(limit = 20) {
+export function configHistory(limit = 20, opts = {}) {
   const max = Math.max(1, Math.min(Number(limit) || 20, CONFIG_HISTORY_MAX));
+  const okFilter = opts && typeof opts.ok === 'boolean' ? opts.ok : null;
   const { entries, updatedAt } = readConfigHistory();
-  return {
-    entries: entries.slice(0, max).map(item => ({ ...item })),
-    total: entries.length,
-    truncated: entries.length > max,
+  const filtered = okFilter === null ? entries : entries.filter(item => Boolean(item.ok) === okFilter);
+  const result = {
+    entries: filtered.slice(0, max).map(item => ({ ...item })),
+    total: filtered.length,
+    truncated: filtered.length > max,
+    filter: okFilter === null ? null : (okFilter ? 'ok' : 'failed'),
     updatedAt,
   };
+  if (opts.out) {
+    const file = path.resolve(String(opts.out));
+    const payload = {
+      schema: 'saw-config-history/1',
+      product: 'AgentArmorBreak',
+      version: VERSION,
+      capturedAt: new Date().toISOString(),
+      filter: result.filter,
+      count: result.entries.length,
+      entries: result.entries,
+    };
+    const body = `${JSON.stringify({ ...payload, sha256: crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex') }, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, file);
+    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8') };
+  }
+  return result;
 }

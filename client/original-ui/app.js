@@ -765,7 +765,8 @@
         `清单 SHA-256：${manifest.sha256}`,
       ];
       for (const p of (manifest.personas || [])) {
-        lines.push(`● ${p.id}：${fmtBytes(p.bytes)}，${p.source}，${(p.sha256 || '').slice(0, 12)}…，历史 ${p.historyCount} 版`);
+        const pinMark = p.pin ? `，固定 v${p.pin.version}` : '';
+        lines.push(`● ${p.id}：${fmtBytes(p.bytes)}，${p.source}，${(p.sha256 || '').slice(0, 12)}…，历史 ${p.historyCount} 版${pinMark}`);
       }
       if (sources.size > 1) {
         lines.push(`来源：${[...sources].join('、')}（可「按来源分文件导出」拆成交付用 JSON）`);
@@ -858,6 +859,52 @@
       maintOut(`已固定 ${done.id} 到版本 ${done.pinned}（${fmtBytes(done.bytes)}）。之后注入/导出沿用它，可随时解除。`);
     } finally {
       setBusy($('maint-persona-pin'), false);
+    }
+  }
+
+  async function maintConfigHistory() {
+    setBusy($('maint-config-history'), true);
+    try {
+      const history = await post('/config', { action: 'history', limit: 30 });
+      const entries = history.entries || [];
+      const lines = [
+        `配置模板导入历史：共 ${history.total || 0} 条${history.truncated ? '（已截断）' : ''}，更新于 ${history.updatedAt || '—'}`,
+      ];
+      if (!entries.length) {
+        lines.push('尚无任何实写记录。');
+      }
+      for (const e of entries) {
+        const mark = e.ok ? '成功' : `有失败（${e.failedCount || 0} 段）`;
+        lines.push(`● ${e.at}：${mark}，应用 ${e.appliedCount || 0} 段、${e.diffCount || 0} 处变更${Array.isArray(e.selected) && e.selected.length ? `（${e.selected.join('、')}）` : ''}`);
+      }
+      maintOut(lines.join('\n'));
+      if (!entries.length) return;
+      const ok = await confirmDialog({
+        title: '导出配置历史？',
+        message: '把导入历史（含每条时间/段数/结果）下载为 JSON 文件，可先按成功/失败筛选。需要带 SHA-256 的签名文件时用 CLI --config history --out。',
+        confirmText: '导出',
+      });
+      if (!ok) return;
+      const filter = await promptDialog({
+        title: '筛选范围',
+        message: '留空 = 全部记录；输入 ok = 只导出全部成功的；输入 failed = 只导出有失败的。',
+        placeholder: '留空 = 全部',
+        confirmText: '导出',
+      });
+      if (filter === null) return;
+      const f = filter.trim().toLowerCase();
+      const payload = { action: 'history', limit: 30 };
+      if (f === 'ok') payload.ok = true;
+      else if (f === 'failed') payload.ok = false;
+      else if (f) {
+        maintOut('筛选只接受 ok / failed 或留空。');
+        return;
+      }
+      const result = await post('/config', payload);
+      window.SA.download('agentarmorbreak-config-history.json', JSON.stringify(result, null, 2), 'application/json;charset=utf-8');
+      maintOut(`已下载配置历史 JSON（${result.entries?.length || 0} 条${result.filter ? `，筛选 ${result.filter}` : ''}）。`);
+    } finally {
+      setBusy($('maint-config-history'), false);
     }
   }
 
@@ -2168,6 +2215,7 @@
       ['maint-secret-deep', maintSecretDeep],
       ['maint-defense', maintDefense],
       ['maint-config-template', maintConfigTemplate],
+      ['maint-config-history', maintConfigHistory],
       ['maint-cleanup', maintCleanup],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],

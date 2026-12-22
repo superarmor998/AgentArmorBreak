@@ -611,13 +611,16 @@ if (isEntry) {
         let outPath;
         let source;
         let split = false;
+        let pinned;
         for (let i = 2; i < argv.length; i++) {
           if (argv[i] === '--id' && argv[i + 1]) { ids.push(argv[i + 1]); i += 1; }
           else if (argv[i] === '--out' && argv[i + 1]) { outPath = argv[i + 1]; i += 1; }
           else if (argv[i] === '--source' && argv[i + 1]) { source = argv[i + 1]; i += 1; }
           else if (argv[i] === '--split') { split = true; }
+          else if (argv[i] === '--pinned') { pinned = true; }
+          else if (argv[i] === '--unpinned') { pinned = false; }
         }
-        console.log(JSON.stringify(personaManifest({ ids, source, split, exportPath: outPath }), null, 2));
+        console.log(JSON.stringify(personaManifest({ ids, source, split, exportPath: outPath, pinned }), null, 2));
         process.exit(0);
       }
       throw new Error(`未知子命令：${sub}（list / show / apply / set / delete / history / restore / pin / unpin / manifest）`);
@@ -1288,7 +1291,12 @@ if (isEntry) {
       }
       if (sub === 'history') {
         const limit = argv.indexOf('--limit') >= 0 ? Number(argv[argv.indexOf('--limit') + 1]) : 20;
-        const result = configHistory(limit);
+        if (argv.includes('--ok') && argv.includes('--failed')) throw new Error('--ok 与 --failed 只能二选一');
+        const oi = argv.indexOf('--out');
+        const result = configHistory(limit, {
+          ok: argv.includes('--ok') ? true : (argv.includes('--failed') ? false : undefined),
+          out: oi >= 0 ? argOf('--out') : undefined,
+        });
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
@@ -1297,7 +1305,7 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
-      throw new Error('用法：--config <export|import|history|last>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]，history [--limit N]，last）');
+      throw new Error('用法：--config <export|import|history|last>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]，history [--limit N] [--ok|--failed] [--out 文件]，last）');
     } catch (err) {
       console.error(`配置模板失败：${err?.message || err}`);
       process.exit(3);

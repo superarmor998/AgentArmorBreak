@@ -282,6 +282,7 @@ export function personaManifest(opts = {}) {
   const meta = readMeta();
   const idFilter = Array.isArray(opts.ids) && opts.ids.length ? new Set(opts.ids.filter(id => ID_RE.test(String(id)))) : null;
   const sourceFilter = opts.source && ['local', 'import'].includes(String(opts.source)) ? String(opts.source) : null;
+  const pinFilter = typeof opts.pinned === 'boolean' ? opts.pinned : null;
   const all = personaList().map(item => {
     const file = path.join(DIR, `${item.id}.md`);
     let content = null;
@@ -322,7 +323,7 @@ export function personaManifest(opts = {}) {
       count: personas.length,
       totalCount: all.length,
       historyCount: historyFlat.length,
-      filters: { ids: idFilter ? [...idFilter] : null, source },
+      filters: { ids: idFilter ? [...idFilter] : null, source, pinned: pinFilter },
       totalBytes: personas.reduce((sum, p) => sum + (p.bytes || 0), 0)
         + historyFlat.reduce((sum, h) => sum + (h.bytes || 0), 0),
       ...payload,
@@ -331,6 +332,7 @@ export function personaManifest(opts = {}) {
   };
   let personas = idFilter ? all.filter(p => idFilter.has(p.id)) : all;
   if (sourceFilter) personas = personas.filter(p => p.source === sourceFilter);
+  if (pinFilter !== null) personas = personas.filter(p => Boolean(p.pin) === pinFilter);
 
   if (opts.split && !sourceFilter) {
     const exportDir = path.resolve(String(opts.exportDir || opts.exportPath || path.join(STATE_DIR, 'corpus-export')));
