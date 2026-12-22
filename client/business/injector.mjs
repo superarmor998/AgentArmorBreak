@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
+import { DEFAULT_TARGET, STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { RULE_FILES, RULE_CONTENTS } from './rules-content.mjs';
 import {
   TARGETS, TARGET_IDS, WBPS_BLOCK_RE, MIRROR_RE, applyManagedBlock, applyMirrorBlock, applyModeBlock, layerById,
@@ -777,7 +777,7 @@ export function passportState(targetId = 'wb') {
 }
 
 export function targetList() {
-  return TARGET_IDS.map(id => {
+  return (DEFAULT_TARGET ? [DEFAULT_TARGET] : TARGET_IDS).map(id => {
     const target = TARGETS[id];
     const status = getInjectionStatus(id);
     return {

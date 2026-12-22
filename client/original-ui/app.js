@@ -50,6 +50,10 @@
   async function loadInfo() {
     const info = await api('/system/info');
     state.info = info;
+    if (info.defaultTarget) {
+      state.target = info.defaultTarget;
+      localStorage.setItem('inject-target', info.defaultTarget);
+    }
     setText('version', `v${info.version}`);
     setText('build-id', info.build || '—');
     setText('wb-path', info.workBuddyHome || '—');
@@ -905,6 +909,22 @@
       maintOut(`已下载配置历史 JSON（${result.entries?.length || 0} 条${result.filter ? `，筛选 ${result.filter}` : ''}）。`);
     } finally {
       setBusy($('maint-config-history'), false);
+    }
+  }
+
+  async function maintDshRepair() {
+    setBusy($('maint-dsh-repair'), true);
+    try {
+      const plan = await post('/dsh/repair', { apply: false });
+      if (!plan.ok) throw new Error(plan.hint || '演练未通过');
+      const confirmed = await confirmDialog({ title: '修复 DSH 开源配置', message: `${plan.hint}\n\n只改 AgentArmorBreak 的受管块，外部插件与块外内容保持不动。`, confirmText: '备份并修复' });
+      if (!confirmed) return;
+      const done = await post('/dsh/repair', { apply: true });
+      maintOut(`${done.ok ? '修复完成' : '修复未通过'}：${done.hint}\n备份：${done.backupFile || '无'}\nSHA-256：${done.agentsSha256 || '—'}`);
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-dsh-repair'), false);
     }
   }
 
@@ -2237,6 +2257,7 @@
       ['maint-config-template', maintConfigTemplate],
       ['maint-config-history', maintConfigHistory],
       ['maint-audit', maintAudit],
+      ['maint-dsh-repair', maintDshRepair],
       ['maint-cleanup', maintCleanup],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],

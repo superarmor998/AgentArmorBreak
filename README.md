@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.37.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.0/AgentArmorBreak-v1.37.0.exe) |
-| 体积 | 94,889,632 字节（90.5 MB） |
-| SHA-256 | `0eeb1e0c96ac44a8bc3753bdd8bb4be069aef4d58dd994b1c138ad79d7483b17` |
-| 系统 | Windows 10 / 11，x64 |
-| 依赖 | 无需安装 Node.js，无需 `npm install` |
+| 客户端 | 文件 | 体积 | SHA-256 |
+|---|---|---|---|
+| WorkBuddy 专用 | [`AgentArmorBreak-WB-v1.38.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.38.0/AgentArmorBreak-WB-v1.38.0.exe) | 94,901,920 字节 | `722b0faca7dea3640cf3a47892310ebb18990d95cd198f5e359db128fa340527` |
+| DSH 专用 | [`AgentArmorBreak-DSH-v1.38.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.38.0/AgentArmorBreak-DSH-v1.38.0.exe) | 94,922,400 字节 | `5ab6840454e536ae2929c9e822e01cd1fc949526361d4710ffb2c199b1510287` |
 
+系统：Windows 10 / 11 x64；无需安装 Node.js。两个客户端状态目录与默认端口相互独立。
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.37.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-WB-v1.38.0.exe SHA256` 或 `certutil -hashfile AgentArmorBreak-DSH-v1.38.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -295,6 +295,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
 | 🧾 **配置模板** | `--config export [--out 文件]` 把防御策略 / 规则覆盖 / 扫描上限、恢复归档策略、深扫默认三组安全配置，连同作用域预设、锚点覆盖、分层开关三组状态级设置，一起打包成带 SHA-256 的签名 bundle；`--config import --in 文件 [--yes]` 先校验再演练显示差异，确认后逐段还原，坏包直接拒绝不半途落盘；控制台可一键下载模板或粘贴模板 JSON 演练 / 实写 |
 | 🕘 **配置生效历史** | `--config history [--ok\|--failed] [--limit N] [--out 文件]` 回查配置模板实写记录，按成功 / 失败筛选并导出带 SHA-256 的签名 JSON；`--config last` 查看最近一次生效；控制台「配置历史」可查看、筛选并下载，语料清单支持 `--pinned` / `--unpinned` 过滤固定版本人设 |
+| 🧰 **DSH 开源配置修复** | `--dsh-repair [--yes]` 只替换 AgentArmorBreak 的 `AGENTS.md` 受管块，移除激活标记与越权身份指令，块外内容和外部专用插件保持原样；默认先演练，实写自动备份，控制台提供同一入口 |
 | 🧭 **统一审计** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--limit N] [--out 文件]` 合并配置、提示词包、事务与验收记录，按时间倒序回报未解决事务并导出 `saw-audit/1` 签名 JSON；配置历史新增 `--sections` 按段筛选；控制台「统一审计」可查看、筛选并下载 |
 | 📇 **语料清单索引** | `--persona manifest` 盘点所有人设及历史版本的 path / source / sha256；`--split --out 目录` 按来源分文件导出时另写 `_index.json` 整体索引（每份文件的字节 / SHA-256 / 条数 + 合并摘要与索引自身 SHA-256），便于离线整包核对 |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
