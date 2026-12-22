@@ -15,6 +15,10 @@ import { passportState, resolveTargetFile } from './injector.mjs';
 const ROOT = path.join(STATE_DIR, 'backups');
 const SNAP_DIRNAME = 'snapshots';
 
+
+const VERIFY_LOG = path.join(STATE_DIR, 'snapshot-verify.json');
+const VERIFY_KEEP = 20;
+
 function snapStamp() {
   return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 }
@@ -120,8 +124,137 @@ export function listSnapshots(targetId = null) {
   return { snapshots: rows, count: rows.length };
 }
 
-export function rollbackSnapshot(id, opts = {}) {
-  const apply = Boolean(opts.apply);
+
+
+function verifyOne(index) {
+  const files = [];
+  let bytes = 0;
+  for (const file of Array.isArray(index.files) ? index.files : []) {
+    const stored = path.join(index.dir, file.name);
+    let content;
+    try { content = fs.readFileSync(stored); } catch {
+      files.push({ rel: file.rel, name: file.name, state: 'missing', reason: '快照文件缺失' });
+      continue;
+    }
+    if (content.length !== file.size) {
+      files.push({ rel: file.rel, name: file.name, state: 'corrupt', reason: `字节数不符（记 ${file.size}，实 ${content.length}）` });
+      continue;
+    }
+    if (sha256(content) !== file.sha256) {
+      files.push({ rel: file.rel, name: file.name, state: 'corrupt', reason: '哈希不符' });
+      continue;
+    }
+    files.push({ rel: file.rel, name: file.name, state: 'ok', size: content.length, sha256: file.sha256 });
+    bytes += content.length;
+  }
+  const missing = files.filter(item => item.state === 'missing').length;
+  const corrupt = files.filter(item => item.state === 'corrupt').length;
+  return {
+    id: index.id,
+    target: index.target,
+    label: index.label || '',
+    at: index.at,
+    dir: index.dir,
+    ok: files.length > 0 && missing === 0 && corrupt === 0,
+    files: files.length,
+    bytes,
+    counts: { ok: files.length - missing - corrupt, missing, corrupt },
+    details: files.filter(item => item.state !== 'ok'),
+  };
+}
+
+function readVerifyLog() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(VERIFY_LOG, 'utf8'));
+    if (raw && Array.isArray(raw.entries)) return raw.entries.filter(item => item && typeof item === 'object');
+  } catch { }
+  return [];
+}
+
+function recordVerification(summary) {
+  const entries = readVerifyLog();
+  entries.push({
+    at: summary.at,
+    id: summary.id || null,
+    target: summary.target || null,
+    mode: summary.mode || 'one',
+    ok: Boolean(summary.ok),
+    checked: Number(summary.checked) || 0,
+    broken: Number(summary.broken) || 0,
+    missing: Number(summary.missing) || 0,
+    corrupt: Number(summary.corrupt) || 0,
+  });
+  const kept = entries.slice(-VERIFY_KEEP);
+  try {
+    fs.mkdirSync(path.dirname(VERIFY_LOG), { recursive: true });
+    const temp = `${VERIFY_LOG}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, `${JSON.stringify({ schema: 'saw-snapshot-verify/1', keep: VERIFY_KEEP, entries: kept }, null, 2)}\n`, 'utf8');
+    fs.renameSync(temp, VERIFY_LOG);
+  } catch { }
+  return kept.length;
+}
+
+export function verifySnapshot(id, opts = {}) {
+  const wanted = String(id || '').trim();
+  if (!wanted) throw new Error('缺少快照 id');
+  const ids = opts.target ? [targetById(opts.target).id] : TARGET_IDS;
+  let index = null;
+  for (const targetId of ids) {
+    index = readIndexes(targetId).find(item => item.id === wanted);
+    if (index) break;
+  }
+  if (!index) throw new Error(`找不到快照：${wanted}（先 --snapshot list）`);
+  const summary = { ...verifyOne(index), mode: 'one', checked: 1, broken: 0 };
+  summary.broken = summary.ok ? 0 : 1;
+  summary.at = new Date().toISOString();
+  summary.recorded = recordVerification(summary);
+  summary.hint = summary.ok ? '快照完整，可直接回滚。' : '快照已损坏，回滚会被拒绝；重新注入后再拍一份。';
+  return summary;
+}
+
+
+export function verifySnapshots(opts = {}) {
+  const ids = opts.target ? [targetById(opts.target).id] : TARGET_IDS;
+  const results = [];
+  for (const targetId of ids) {
+    for (const index of readIndexes(targetId)) results.push(verifyOne(index));
+  }
+  const brokenRows = results.filter(item => !item.ok);
+  const summary = {
+    at: new Date().toISOString(),
+    mode: 'all',
+    target: opts.target || null,
+    checked: results.length,
+    broken: brokenRows.length,
+    ok: brokenRows.length === 0,
+    missing: results.reduce((sum, item) => sum + item.counts.missing, 0),
+    corrupt: results.reduce((sum, item) => sum + item.counts.corrupt, 0),
+    intact: results.length - brokenRows.length,
+    brokenPoints: brokenRows.map(item => ({
+      id: item.id,
+      target: item.target,
+      label: item.label,
+      counts: item.counts,
+      details: item.details,
+    })),
+  };
+  summary.recorded = recordVerification(summary);
+  return summary;
+}
+
+export function verifyHistory(limit = 10) {
+  const num = Number(limit);
+  const take = Number.isInteger(num) && num > 0 ? Math.min(num, VERIFY_KEEP) : 10;
+  const entries = readVerifyLog();
+  return {
+    file: VERIFY_LOG,
+    keep: VERIFY_KEEP,
+    total: entries.length,
+    items: entries.slice(-take).reverse(),
+  };
+}
+
+export function rollbackSnapshot(id, opts = {}) {  const apply = Boolean(opts.apply);
   if (!id) throw new Error('缺少快照 id');
   const ids = opts.target ? [targetById(opts.target).id] : TARGET_IDS;
   let index = null;

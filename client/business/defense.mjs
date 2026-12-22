@@ -16,6 +16,10 @@ import { scanLexicon } from './lexicon.mjs';
 import { CATEGORY_DEFS } from './lexicon-data.mjs';
 
 const CONFIG = path.join(STATE_DIR, 'defense.json');
+
+
+const LEDGER = path.join(STATE_DIR, 'defense-ledger.json');
+export const LEDGER_MAX = 200;
 export const POLICIES = Object.freeze(['allow', 'ask', 'block']);
 export const RULE_ACTIONS = Object.freeze(['allow', 'ask', 'block']);
 export const DEFAULT_MAX_SCAN = 160000;
@@ -196,6 +200,47 @@ function actionFor(hitId, level, cfg, policyOverride) {
   return 'ask';
 }
 
+function readLedger() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(LEDGER, 'utf8'));
+    if (raw && Array.isArray(raw.entries)) return raw.entries.filter(item => item && typeof item === 'object');
+  } catch { }
+  return [];
+}
+
+function writeLedger(entries) {
+  fs.mkdirSync(path.dirname(LEDGER), { recursive: true });
+  const payload = { schema: 'saw-defense-ledger/1', max: LEDGER_MAX, updatedAt: new Date().toISOString(), entries };
+  const temp = `${LEDGER}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, LEDGER);
+  return payload;
+}
+
+
+
+function recordScan(result, origin) {
+  const counts = { allow: 0, ask: 0, block: 0 };
+  for (const hit of result.hits) counts[hit.action] = (counts[hit.action] || 0) + 1;
+  const entries = readLedger();
+  entries.push({
+    at: result.at,
+    origin: String(origin || 'api').slice(0, 24),
+    decision: result.decision,
+    total: result.total,
+    high: result.high,
+    actions: counts,
+    rules: result.hits.map(hit => hit.id).slice(0, 32),
+    truncated: Boolean(result.truncated),
+    escalated: Boolean(result.truncated && result.truncated.escalated),
+    bytes: result.bytes,
+  });
+  
+  const kept = entries.slice(-LEDGER_MAX);
+  writeLedger(kept);
+  return kept.length;
+}
+
 export function scanThreats(text, opts = {}) {
   const raw = String(text || '');
   const cfg = defenseConfig();
@@ -252,7 +297,7 @@ export function scanThreats(text, opts = {}) {
     escalated = true;
   }
   const high = hits.filter(item => item.level === 'high').length;
-  return {
+  const result = {
     at: new Date().toISOString(),
     policy: policyOverride || cfg.policy,
     decision,
@@ -266,6 +311,81 @@ export function scanThreats(text, opts = {}) {
     lexicon: lex ? { categories: lex.categories.length, total: lex.total } : null,
     bytes: Buffer.byteLength(raw, 'utf8'),
   };
+  
+  if (opts.record !== false) {
+    try {
+      recordScan(result, opts.origin);
+      result.recorded = true;
+    } catch {
+      result.recorded = false;
+    }
+  }
+  return result;
+}
+
+function ledgerLimit(value) {
+  if (value === undefined || value === null || value === '') return 20;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num < 1 || num > LEDGER_MAX) throw new Error(`台账回看条数需为 1..${LEDGER_MAX} 的整数`);
+  return num;
+}
+
+
+export function defenseReport(opts = {}) {
+  const limit = ledgerLimit(opts.limit);
+  const entries = readLedger();
+  const decisions = { allow: 0, ask: 0, block: 0 };
+  const actions = { allow: 0, ask: 0, block: 0 };
+  const rules = new Map();
+  const origins = new Map();
+  let truncatedScans = 0;
+  let escalatedScans = 0;
+  let bytes = 0;
+  for (const entry of entries) {
+    const decision = String(entry.decision || 'allow');
+    decisions[decision] = (decisions[decision] || 0) + 1;
+    for (const [action, count] of Object.entries(entry.actions || {})) {
+      actions[action] = (actions[action] || 0) + (Number(count) || 0);
+    }
+    for (const id of Array.isArray(entry.rules) ? entry.rules : []) {
+      rules.set(id, (rules.get(id) || 0) + 1);
+    }
+    const origin = String(entry.origin || 'api');
+    origins.set(origin, (origins.get(origin) || 0) + 1);
+    if (entry.truncated) truncatedScans += 1;
+    if (entry.escalated) escalatedScans += 1;
+    bytes += Number(entry.bytes) || 0;
+  }
+  const rank = map => [...map.entries()]
+    .map(([id, count]) => ({ id, count }))
+    .sort((a, b) => b.count - a.count || String(a.id).localeCompare(String(b.id)));
+  return {
+    at: new Date().toISOString(),
+    ledger: { file: LEDGER, max: LEDGER_MAX, total: entries.length },
+    decisions,
+    actions,
+    rules: rank(rules),
+    origins: rank(origins),
+    truncatedScans,
+    escalatedScans,
+    bytes,
+    recent: entries.slice(-limit).reverse().map(entry => ({
+      at: entry.at || null,
+      origin: entry.origin || 'api',
+      decision: entry.decision || 'allow',
+      total: Number(entry.total) || 0,
+      high: Number(entry.high) || 0,
+      rules: Array.isArray(entry.rules) ? entry.rules : [],
+      truncated: Boolean(entry.truncated),
+    })),
+    note: '台账只记判定与规则 id，不含任何匹配文本。',
+  };
+}
+
+export function defenseLedgerClear() {
+  const cleared = readLedger().length;
+  writeLedger([]);
+  return { cleared, file: LEDGER, total: 0 };
 }
 
 

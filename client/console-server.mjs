@@ -45,8 +45,8 @@ import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefenseMax,
-  setDefensePolicy, setDefenseRule,
+  POLICIES, defenseConfig, defenseLedgerClear, defenseReport, intelReport, normalizeForScan,
+  scanThreats, setDefenseMax, setDefensePolicy, setDefenseRule,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -68,6 +68,9 @@ import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from './
 import { pauseAll, pauseStatus, pauseTarget, resumeTarget } from './business/pause.mjs';
 import { setBoost, boostState } from './business/boost.mjs';
 import { mirrorState, setMirror } from './business/mirror.mjs';
+import {
+  listSnapshots, verifyHistory as snapshotVerifyHistory, verifySnapshot, verifySnapshots,
+} from './business/snapshots.mjs';
 import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
@@ -348,6 +351,14 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req);
       if (body.action === 'policy') return sendJson(res, setDefensePolicy(body.policy));
       if (body.action === 'intel') return sendJson(res, intelReport());
+      if (body.action === 'report') {
+        try {
+          return sendJson(res, defenseReport({ limit: body.limit }));
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_LIMIT');
+        }
+      }
+      if (body.action === 'ledger-clear') return sendJson(res, defenseLedgerClear());
       if (body.action === 'normalize') return sendJson(res, normalizeForScan(body.text || ''));
       if (body.action === 'rule') {
         try {
@@ -364,6 +375,21 @@ export function createConsoleServer(opts = {}) {
         }
       }
       return sendJson(res, scanThreats(body.text || '', { policy: body.policy }));
+    }
+    if (pathname === '/api/snapshot' && method === 'GET') return sendJson(res, listSnapshots());
+    if (pathname === '/api/snapshot' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target ? String(body.target) : undefined;
+      if (body.action === 'verify') {
+        try {
+          const result = body.id ? verifySnapshot(body.id, { target }) : verifySnapshots({ target });
+          return sendJson(res, result);
+        } catch (error) {
+          throw new HttpError(400, String(error?.message || error), 'BAD_SNAPSHOT');
+        }
+      }
+      if (body.action === 'verify-history') return sendJson(res, snapshotVerifyHistory(body.limit));
+      return sendJson(res, listSnapshots(target || null));
     }
     if (pathname === '/api/gateway' && method === 'GET') return sendJson(res, gatewayConfig());
     if (pathname === '/api/gateway' && method === 'POST') {

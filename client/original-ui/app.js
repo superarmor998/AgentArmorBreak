@@ -458,6 +458,36 @@
   }
 
   
+  async function maintDefenseReport() {
+    setBusy($('maint-defense-report'), true);
+    try {
+      const report = await post('/defense', { action: 'report', limit: 5 });
+      const decisions = report.decisions || {};
+      const topRules = (report.rules || []).slice(0, 3).map(item => `${item.id}×${item.count}`).join('，');
+      const recent = (report.recent || []).map(item => `${item.decision}/${item.total} 命中`).join('，');
+      maintOut(`防守台账 ${report.ledger?.total || 0}/${report.ledger?.max || 0} 条：放行 ${decisions.allow || 0}，询问 ${decisions.ask || 0}，阻断 ${decisions.block || 0}`
+        + `${report.truncatedScans ? `；截断升档 ${report.truncatedScans} 次` : ''}`
+        + `${topRules ? `；高频规则 ${topRules}` : '；暂无规则命中'}`
+        + `${recent ? `；最近 ${recent}` : ''}。`);
+    } finally {
+      setBusy($('maint-defense-report'), false);
+    }
+  }
+
+  
+  async function maintSnapshotVerify() {
+    setBusy($('maint-snapshot-verify'), true);
+    try {
+      const report = await post('/snapshot', { action: 'verify' });
+      const broken = (report.brokenPoints || []).map(item => `${item.id}（缺 ${item.counts?.missing || 0} / 坏 ${item.counts?.corrupt || 0}）`).join('，');
+      maintOut(`快照校验：${report.checked || 0} 份，可用 ${report.intact || 0} 份`
+        + `${broken ? `；不可用：${broken}` : '；全部完整'}。校验记录已留存（最多 20 条）。`);
+    } finally {
+      setBusy($('maint-snapshot-verify'), false);
+    }
+  }
+
+  
   function cleanupLog(text) {
     const node = $('cleanup-log');
     if (node) node.textContent = text;
@@ -2409,6 +2439,8 @@
       ['maint-secret-clean', maintSecretClean],
       ['maint-secret-deep', maintSecretDeep],
       ['maint-defense', maintDefense],
+      ['maint-defense-report', maintDefenseReport],
+      ['maint-snapshot-verify', maintSnapshotVerify],
       ['maint-config-template', maintConfigTemplate],
       ['maint-config-history', maintConfigHistory],
       ['maint-audit', maintAudit],

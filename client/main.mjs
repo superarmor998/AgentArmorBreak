@@ -41,13 +41,13 @@ import {
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
-import { createSnapshot, listSnapshots, rollbackSnapshot } from './business/snapshots.mjs';
+import { createSnapshot, listSnapshots, rollbackSnapshot, verifyHistory, verifySnapshot, verifySnapshots } from './business/snapshots.mjs';
 import {
   MODES, gatewayConfig, previewRewrite, setGatewayMode,
 } from './business/gateway.mjs';
 import {
-  POLICIES, defenseConfig, intelReport, normalizeForScan, scanThreats, setDefenseMax,
-  setDefensePolicy, setDefenseRule,
+  POLICIES, defenseConfig, defenseLedgerClear, defenseReport, intelReport, normalizeForScan,
+  scanThreats, setDefenseMax, setDefensePolicy, setDefenseRule,
 } from './business/defense.mjs';
 import {
   PRESETS, priorityAll, priorityReport, resetPriority, setPreset, setPriority,
@@ -430,12 +430,22 @@ if (isEntry) {
       if (sub === 'scan') {
         const fi = argv.indexOf('--in');
         if (fi < 0) throw new Error('用法：--defense scan --in <文件>');
-        const result = scanThreats(fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8'));
+        const result = scanThreats(fs.readFileSync(path.resolve(argv[fi + 1]), 'utf8'), { origin: 'cli' });
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.decision === 'block' ? 2 : (result.total ? 1 : 0));
       }
       if (sub === 'intel') {
         console.log(JSON.stringify(intelReport(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'report') {
+        const li = argv.indexOf('--limit');
+        console.log(JSON.stringify(defenseReport({ limit: li >= 0 ? argv[li + 1] : undefined }), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'ledger') {
+        if (argv[2] !== 'clear' && argv[2] !== 'reset') throw new Error('用法：--defense ledger clear');
+        console.log(JSON.stringify(defenseLedgerClear(), null, 2));
         process.exit(0);
       }
       if (sub === 'normalize') {
@@ -456,7 +466,7 @@ if (isEntry) {
         console.log(JSON.stringify(setDefenseMax(argv[2]), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}（show / policy / scan / intel / normalize / rule / max）`);
+      throw new Error(`未知子命令：${sub}（show / policy / scan / intel / report / ledger / normalize / rule / max）`);
     } catch (err) {
       console.error(`防御操作失败：${err?.message || err}`);
       process.exit(3);
@@ -547,7 +557,18 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(result.ok ? 0 : 1);
       }
-      throw new Error(`未知子命令：${sub}（list / create / rollback）`);
+      if (sub === 'verify') {
+        const target = ti >= 0 ? targetId : undefined;
+        const explicit = argv[2] && !String(argv[2]).startsWith('--');
+        const result = argv.includes('--all') || !explicit ? verifySnapshots({ target }) : verifySnapshot(argv[2], { target });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.ok ? 0 : 1);
+      }
+      if (sub === 'verify-history') {
+        console.log(JSON.stringify(verifyHistory(argv[2] || 10), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（list / create / rollback / verify / verify-history）`);
     } catch (err) {
       console.error(`快照操作失败：${err?.message || err}`);
       process.exit(3);
