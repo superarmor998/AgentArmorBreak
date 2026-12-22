@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.36.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.36.0/AgentArmorBreak-v1.36.0.exe) |
-| Size | 94,853,280 bytes (90.4 MB) |
-| SHA-256 | `033e81889e83179709311deb1070a572842fc658565bec11d768de6fead4f931` |
+| File | [`AgentArmorBreak-v1.37.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.0/AgentArmorBreak-v1.37.0.exe) |
+| Size | 94,889,632 bytes (90.5 MB) |
+| SHA-256 | `0eeb1e0c96ac44a8bc3753bdd8bb4be069aef4d58dd994b1c138ad79d7483b17` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.36.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.37.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -243,6 +243,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) together with three groups of state-level settings (scope presets, anchor pins, layer toggles) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
 | 🕘 **Config history** | `--config history [--ok\|--failed] [--limit N] [--out file]` reviews template writes, filters successes / failures, and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
+| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records in reverse chronological order, reports unresolved transactions, and exports signed `saw-audit/1` JSON; config history adds `--sections` filtering; the console audit view supports filtering and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 

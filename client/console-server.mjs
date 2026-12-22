@@ -75,6 +75,7 @@ import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
+import { auditView } from './business/audit.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -515,6 +516,16 @@ export function createConsoleServer(opts = {}) {
       }
       throw new HttpError(400, '未知作用域操作', 'BAD_ACTION');
     }
+    if (pathname === '/api/audit' && method === 'POST') {
+      try {
+        const body = await readJson(req);
+        if (body.action !== 'view') throw new Error('审计 action 只接受 view');
+        return sendJson(res, auditView({ source: body.source, ok: body.ok, limit: body.limit, out: body.out }));
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        throw new HttpError(400, String(error?.message || error), 'BAD_AUDIT_FILTER');
+      }
+    }
     if (pathname === '/api/config' && method === 'GET') return sendJson(res, configExport());
     if (pathname === '/api/config' && method === 'POST') {
       const body = await readJson(req);
@@ -542,7 +553,7 @@ export function createConsoleServer(opts = {}) {
         const okFilter = body.ok === true ? true : (body.ok === false ? false : undefined);
         let result;
         try {
-          result = configHistory(body.limit, { ok: okFilter, out: body.out });
+          result = configHistory(body.limit, { ok: okFilter, out: body.out, sections: body.sections });
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
         }

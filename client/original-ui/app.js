@@ -908,6 +908,26 @@
     }
   }
 
+  async function maintAudit() {
+    setBusy($('maint-audit'), true);
+    try {
+      const answer = await promptDialog({ title: '统一审计', message: '输入来源 all/config/pack/transaction/acceptance，可追加 ,failed 或 ,ok。', placeholder: 'all' });
+      if (answer === null) return;
+      const parts = String(answer || 'all').split(',').map(item => item.trim()).filter(Boolean);
+      const source = parts[0] || 'all';
+      const ok = parts.includes('failed') ? 'failed' : (parts.includes('ok') ? 'ok' : 'all');
+      const result = await post('/audit', { action: 'view', source, ok, limit: 30 });
+      const lines = [`统一审计：${result.count} 条，未解决事务 ${result.unresolved} 项${result.truncated ? '（已截断）' : ''}`];
+      for (const item of result.entries || []) lines.push(`${item.at || '—'} [${item.source}] ${item.ok === null ? '—' : (item.ok ? '成功' : '失败')} ${item.action} ${item.pack || ''} ${item.summary || ''}`);
+      maintOut(lines.join('\n'));
+      window.SA.download('agentarmorbreak-audit.json', JSON.stringify(result, null, 2), 'application/json;charset=utf-8');
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-audit'), false);
+    }
+  }
+
   async function maintConfigTemplate() {
     setBusy($('maint-config-template'), true);
     try {
@@ -2216,6 +2236,7 @@
       ['maint-defense', maintDefense],
       ['maint-config-template', maintConfigTemplate],
       ['maint-config-history', maintConfigHistory],
+      ['maint-audit', maintAudit],
       ['maint-cleanup', maintCleanup],
       ['maint-pack-list', maintPackList],
       ['maint-pack-transactions', maintPackTransactions],

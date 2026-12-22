@@ -69,6 +69,7 @@ import { evaluateProcessGate } from './business/procgate.mjs';
 import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './business/scopes.mjs';
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
+import { auditView } from './business/audit.mjs';
 import { cleanup } from './business/cleanup.mjs';
 
 
@@ -1260,6 +1261,18 @@ if (isEntry) {
         console.error('原程序未被替换，重新双击原程序即可继续使用。');
         process.exit(3);
       });
+  } else if (argv[0] === '--audit') {
+    const value = (flag) => {
+      const index = argv.indexOf(flag);
+      return index < 0 ? undefined : argv[index + 1];
+    };
+    try {
+      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), limit: value('--limit'), out: value('--out') }), null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`审计查询失败：${err?.message || err}`);
+      process.exit(2);
+    }
   } else if (argv[0] === '--config') {
     
     const sub = argv[1];
@@ -1296,6 +1309,7 @@ if (isEntry) {
         const result = configHistory(limit, {
           ok: argv.includes('--ok') ? true : (argv.includes('--failed') ? false : undefined),
           out: oi >= 0 ? argOf('--out') : undefined,
+          sections: argOf('--sections'),
         });
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);

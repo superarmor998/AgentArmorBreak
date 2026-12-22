@@ -1,0 +1,89 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { VERSION } from './config.mjs';
+import { configHistory } from './configbundle.mjs';
+import { packHistory, packTransactions } from './packs.mjs';
+import { acceptanceHistory } from './acceptance.mjs';
+
+const SOURCES = ['config', 'pack', 'transaction', 'acceptance'];
+
+function normalizedSource(value) {
+  const source = String(value || 'all').toLowerCase();
+  if (!['all', ...SOURCES].includes(source)) throw new Error(`审计来源只接受 ${['all', ...SOURCES].join(' / ')}`);
+  return source;
+}
+
+function normalizedOk(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (value === true || value === 'true' || value === 'ok' || value === 'success') return true;
+  if (value === false || value === 'false' || value === 'failed') return false;
+  throw new Error('审计结果只接受 ok / failed');
+}
+
+function normalizedLimit(value) {
+  const num = Number(value);
+  if (!Number.isInteger(num) || num < 1 || num > 200) throw new Error('审计条数需为 1..200 的整数');
+  return num;
+}
+
+function event(source, item) {
+  const ok = typeof item.ok === 'boolean' ? item.ok : null;
+  return {
+    source,
+    at: item.at || item.startedAt || null,
+    ok,
+    action: item.action || source,
+    pack: item.pack || item.id || null,
+    target: item.target || null,
+    sha256: item.sha256 || null,
+    summary: source === 'config'
+      ? `应用 ${item.appliedCount || 0} 段，${item.diffCount || 0} 处变更，${item.failedCount || 0} 段失败`
+      : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
+    unresolved: source === 'transaction' && item.ok === false && Array.isArray(item.failed) && item.failed.length > 0,
+  };
+}
+
+export function auditView(opts = {}) {
+  const source = normalizedSource(opts.source);
+  const ok = normalizedOk(opts.ok);
+  const limit = normalizedLimit(opts.limit ?? 30);
+  const entries = [];
+  if (source === 'all' || source === 'config') {
+    for (const item of configHistory(200).entries) entries.push(event('config', item));
+  }
+  if (source === 'all' || source === 'pack') {
+    for (const item of packHistory(200).items) entries.push(event('pack', item));
+  }
+  if (source === 'all' || source === 'transaction') {
+    for (const item of packTransactions(200, { status: 'all' }).items) entries.push(event('transaction', item));
+  }
+  if (source === 'all' || source === 'acceptance') {
+    for (const item of acceptanceHistory(200).items) entries.push(event('acceptance', item));
+  }
+  entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+  const filtered = entries.filter(item => ok === null || item.ok === ok);
+  const recovery = packTransactions(1, { status: 'unresolved' });
+  const result = {
+    schema: 'saw-audit/1',
+    at: new Date().toISOString(),
+    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed') },
+    count: filtered.length,
+    pending: recovery.unresolved > 0,
+    unresolved: recovery.unresolved,
+    entries: filtered.slice(0, limit),
+    truncated: filtered.length > limit,
+  };
+  if (opts.out) {
+    const payload = { schema: result.schema, product: 'AgentArmorBreak', version: VERSION, capturedAt: result.at, filters: result.filters, count: result.count, pending: result.pending, unresolved: result.unresolved, entries: result.entries, truncated: result.truncated };
+    const sha256 = crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+    const file = path.resolve(String(opts.out));
+    const body = `${JSON.stringify({ ...payload, sha256 }, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, file);
+    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8'), sha256 };
+  }
+  return result;
+}

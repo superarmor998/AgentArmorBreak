@@ -628,13 +628,23 @@ export function configLast() {
 export function configHistory(limit = 20, opts = {}) {
   const max = Math.max(1, Math.min(Number(limit) || 20, CONFIG_HISTORY_MAX));
   const okFilter = opts && typeof opts.ok === 'boolean' ? opts.ok : null;
+  const sectionsFilter = opts && opts.sections
+    ? [...new Set((Array.isArray(opts.sections) ? opts.sections : String(opts.sections).split(',')).map(item => String(item).trim()).filter(Boolean))]
+    : [];
+  for (const key of sectionsFilter) if (!SECTION_KEYS.includes(key)) throw new Error(`未知配置段：${key}`);
   const { entries, updatedAt } = readConfigHistory();
-  const filtered = okFilter === null ? entries : entries.filter(item => Boolean(item.ok) === okFilter);
+  const filtered = entries.filter(item => {
+    if (okFilter !== null && Boolean(item.ok) !== okFilter) return false;
+    if (!sectionsFilter.length) return true;
+    const selected = Array.isArray(item.selected) ? item.selected : [];
+    return sectionsFilter.some(key => selected.includes(key));
+  });
   const result = {
     entries: filtered.slice(0, max).map(item => ({ ...item })),
     total: filtered.length,
     truncated: filtered.length > max,
     filter: okFilter === null ? null : (okFilter ? 'ok' : 'failed'),
+    sections: sectionsFilter,
     updatedAt,
   };
   if (opts.out) {
@@ -645,6 +655,7 @@ export function configHistory(limit = 20, opts = {}) {
       version: VERSION,
       capturedAt: new Date().toISOString(),
       filter: result.filter,
+      sections: result.sections,
       count: result.entries.length,
       entries: result.entries,
     };
