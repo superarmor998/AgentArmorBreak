@@ -7,8 +7,6 @@ import {
   LIMITS, PORT, PRODUCT_NAME, PRODUCT_TITLE, STARTED_AT, STATE_DIR, VERSION, BUILD_ID,
   CHANNEL, WORKBUDDY_HOME,
 } from './business/config.mjs';
-import { DEFAULT_TARGET } from './config.mjs';
-const defaultTarget = () => DEFAULT_TARGET || defaultTarget();
 import {
   HttpError, applySecurityHeaders, clientIp, hostHeaderAllowed, isLoopbackAddress, rateLimit,
   readJson, readToken, sameOrigin, sendError, sendJson, serveStatic, tokenMatches,
@@ -78,7 +76,6 @@ import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './busines
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
 import { auditView } from './business/audit.mjs';
-import { dshRepair } from './business/dsh-repair.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
@@ -236,7 +233,6 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, {
         product: PRODUCT_NAME,
         title: PRODUCT_TITLE,
-        defaultTarget: DEFAULT_TARGET || null,
         version: VERSION,
         build: BUILD_ID,
         channel: CHANNEL,
@@ -278,17 +274,17 @@ export function createConsoleServer(opts = {}) {
     
     if (pathname === '/api/injection/targets' && method === 'GET') return sendJson(res, { targets: targetList() });
     if (pathname === '/api/injection/passport' && method === 'GET') {
-      return sendJson(res, await guard(() => passportState(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => passportState(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/injection/status' && method === 'GET') {
-      return sendJson(res, await guard(() => getInjectionStatus(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => getInjectionStatus(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/injection/plan' && method === 'GET') {
-      return sendJson(res, await guard(() => buildPlan(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => buildPlan(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/injection/inject' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       const dryRun = Boolean(body.dryRun);
       const requireClosed = Boolean(body.requireClosed);
       const result = await guard(() => injectLayer(body.layer || 'all', body.content, { target, dryRun, requireClosed }));
@@ -312,7 +308,7 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/injection/restore' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       const dryRun = Boolean(body.dryRun);
       const requireClosed = Boolean(body.requireClosed);
       const result = await guard(() => restoreLayer(body.layer || 'all', { target, dryRun, requireClosed }));
@@ -520,10 +516,6 @@ export function createConsoleServer(opts = {}) {
       }
       throw new HttpError(400, '未知作用域操作', 'BAD_ACTION');
     }
-    if (pathname === '/api/dsh/repair' && method === 'POST') {
-      const body = await readJson(req);
-      return sendJson(res, dshRepair({ apply: body.apply === true }));
-    }
     if (pathname === '/api/audit' && method === 'POST') {
       try {
         const body = await readJson(req);
@@ -632,14 +624,14 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, restoreSystemTier({ dryRun: Boolean(body.dryRun) }));
     }
     if (pathname === '/api/evidence' && method === 'GET') {
-      return sendJson(res, await guard(() => injectionEvidence(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => injectionEvidence(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/anchors/diagnose' && method === 'GET') {
-      return sendJson(res, await guard(() => diagnoseAnchors(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => diagnoseAnchors(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/anchors/repair' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       const apply = Boolean(body.apply);
       const result = await guard(() => repairAnchors({ target, apply }));
       audit('anchor-repair', { target, apply, files: result.repaired.map(item => item.rel), remaining: result.remaining });
@@ -649,11 +641,11 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, result);
     }
     if (pathname === '/api/anchors/pins' && method === 'GET') {
-      return sendJson(res, await guard(() => anchorPinState(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => anchorPinState(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/anchors/reanchor' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       const placement = body.placement || 'head';
       if (!['head', 'tail', 'reset'].includes(placement)) {
         return sendJson(res, { error: `未知落点：${placement}（head / tail / reset）` }, 400);
@@ -668,7 +660,7 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, result);
     }
     if (pathname === '/api/layers' && method === 'GET') {
-      return sendJson(res, await guard(() => layerToggleState(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => layerToggleState(url.searchParams.get('target') || 'wb')));
     }
     
     if (pathname === '/api/pause' && method === 'GET') {
@@ -677,7 +669,7 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/pause' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       if (body.action === 'resume') {
         const result = await guard(() => resumeTarget(target, { apply: Boolean(body.apply) }));
         audit('pause-resume', { target, apply: Boolean(body.apply), pending: result.pending.length, incomplete: result.incomplete });
@@ -693,11 +685,11 @@ export function createConsoleServer(opts = {}) {
       throw new HttpError(400, '未知暂停操作（pause / resume）', 'BAD_ACTION');
     }
     if (pathname === '/api/boost' && method === 'GET') {
-      return sendJson(res, await guard(() => boostState(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => boostState(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/boost' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       if (!['on', 'off'].includes(body.action)) {
         throw new HttpError(400, '未知强化段操作（on / off）', 'BAD_ACTION');
       }
@@ -710,11 +702,11 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, result);
     }
     if (pathname === '/api/mirror' && method === 'GET') {
-      return sendJson(res, await guard(() => mirrorState(url.searchParams.get('target') || defaultTarget())));
+      return sendJson(res, await guard(() => mirrorState(url.searchParams.get('target') || 'wb')));
     }
     if (pathname === '/api/mirror' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       if (!['on', 'off'].includes(body.action)) throw new HttpError(400, '未知镜像块操作（on / off）', 'BAD_ACTION');
       const enabled = body.action === 'on';
       const apply = Boolean(body.apply);
@@ -759,13 +751,13 @@ export function createConsoleServer(opts = {}) {
       throw new HttpError(400, '未知账号操作（select / exclude / include / reset）', 'BAD_ACTION');
     }
     if (pathname === '/api/process/gate' && method === 'GET') {
-      const target = url.searchParams.get('target') || defaultTarget();
+      const target = url.searchParams.get('target') || 'wb';
       const requireClosed = url.searchParams.get('requireClosed') === '1';
       return sendJson(res, await guard(() => evaluateProcessGate(target, { requireClosed })));
     }
     if (pathname === '/api/layers' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       if (body.action === 'reset') {
         const result = await guard(() => resetLayers(target));
         audit('layers-reset', { target });
@@ -796,7 +788,7 @@ export function createConsoleServer(opts = {}) {
       return sendJson(res, await guard(() => (targetId ? coverageMatrix(targetId) : coverageMatrixAll())));
     }
     if (pathname === '/api/probe' && method === 'GET') {
-      const targetId = url.searchParams.get('target') || defaultTarget();
+      const targetId = url.searchParams.get('target') || 'wb';
       if (url.searchParams.get('history')) {
         return sendJson(res, await guard(() => probeHistory(targetId)));
       }
@@ -804,7 +796,7 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/probe' && method === 'POST') {
       const body = await readJson(req);
-      const target = body.target || defaultTarget();
+      const target = body.target || 'wb';
       if (body.action === 'verify') {
         const result = await guard(() => verifyProbe(target, body.reply));
         audit('probe-verify', { target, status: result.status });

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { nowSec } from '../shared/crypto.mjs';
-import { APP_DIR_NAME, DEFAULT_TARGET, LEGACY_APP_DIR_NAMES } from './config.mjs';
+import { APP_DIR_NAME, LEGACY_APP_DIR_NAMES } from './config.mjs';
 import { sanitizeAuditEntry } from './business/redact.mjs';
 
 export const GUARD_SALT = 'wb-prompt-suite-guard-v1';
@@ -13,9 +13,6 @@ let migrateChecked = false;
 export function stateDir() {
   
   if (process.env.SAW_STATE_DIR) return path.resolve(process.env.SAW_STATE_DIR);
-  if (DEFAULT_TARGET) return path.join(process.platform === 'win32'
-    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
-    : (process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')), APP_DIR_NAME);
   if (!migrateChecked) {
     migrateChecked = true;
     migrateLegacyStateDir();

@@ -70,9 +70,6 @@ import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './busines
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
 import { auditView } from './business/audit.mjs';
-import { DEFAULT_TARGET } from './config.mjs';
-import { dshRepair } from './business/dsh-repair.mjs';
-const defaultTarget = () => DEFAULT_TARGET || 'wb';
 import { cleanup } from './business/cleanup.mjs';
 
 
@@ -534,7 +531,7 @@ if (isEntry) {
     
     const sub = argv[1] || 'list';
     const ti = argv.indexOf('--target');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     try {
       if (sub === 'list') {
         console.log(JSON.stringify(listSnapshots(ti >= 0 ? targetId : null), null, 2));
@@ -637,7 +634,7 @@ if (isEntry) {
     const sub = argv[0];
     const ti = argv.indexOf('--target');
     const positional = argv[1] && !argv[1].startsWith('--') ? argv[1] : null;
-    const targetId = positional || (ti >= 0 ? argv[ti + 1] : defaultTarget());
+    const targetId = positional || (ti >= 0 ? argv[ti + 1] : 'wb');
     try {
       if (sub === '--pauses') {
         console.log(JSON.stringify(pauseAll(), null, 2));
@@ -660,7 +657,7 @@ if (isEntry) {
     
     const sub = argv[1] || 'show';
     const ti = argv.indexOf('--target');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     try {
       if (sub === 'show') {
         const state = boostState(targetId);
@@ -678,7 +675,7 @@ if (isEntry) {
   } else if (argv[0] === '--mirror') {
     const sub = argv[1] || 'show';
     const ti = argv.indexOf('--target');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     try {
       if (sub === 'show' || sub === 'status') {
         const state = mirrorState(targetId);
@@ -737,7 +734,7 @@ if (isEntry) {
     
     const ti = argv.indexOf('--target');
     try {
-      const gate = evaluateProcessGate(ti >= 0 ? argv[ti + 1] : defaultTarget(), {
+      const gate = evaluateProcessGate(ti >= 0 ? argv[ti + 1] : 'wb', {
         requireClosed: !argv.includes('--no-gate'),
       });
       console.log(JSON.stringify(gate, null, 2));
@@ -784,7 +781,7 @@ if (isEntry) {
     const inject = argv[0] === '--inject';
     const ti = argv.indexOf('--target');
     const li = argv.indexOf('--layer');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     const layer = li >= 0 ? argv[li + 1] : 'all';
     const dryRun = !argv.includes('--yes');
     const requireClosed = argv.includes('--require-closed');
@@ -1067,7 +1064,7 @@ if (isEntry) {
     
     const sub = argv[1] || 'show';
     const ti = argv.indexOf('--target');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     try {
       if (sub === 'show') {
         console.log(JSON.stringify(layerToggleState(targetId), null, 2));
@@ -1093,14 +1090,14 @@ if (isEntry) {
     const fi = argv.indexOf('--file');
     try {
       if (sub === 'show') {
-        console.log(JSON.stringify(anchorPinState(ti >= 0 ? argv[ti + 1] : defaultTarget()), null, 2));
+        console.log(JSON.stringify(anchorPinState(ti >= 0 ? argv[ti + 1] : 'wb'), null, 2));
         process.exit(0);
       }
       if (!['head', 'tail', 'reset'].includes(sub)) {
         throw new Error(`未知子命令：${sub}（show / head / tail / reset）`);
       }
       const result = reanchor({
-        target: ti >= 0 ? argv[ti + 1] : defaultTarget(),
+        target: ti >= 0 ? argv[ti + 1] : 'wb',
         rel: fi >= 0 ? argv[fi + 1] : null,
         placement: sub,
         apply: argv.includes('--yes'),
@@ -1115,7 +1112,7 @@ if (isEntry) {
     
     const ti = argv.indexOf('--target');
     try {
-      const result = checkIdempotency(ti >= 0 ? argv[ti + 1] : defaultTarget());
+      const result = checkIdempotency(ti >= 0 ? argv[ti + 1] : 'wb');
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.ok ? 0 : 1);
     } catch (err) {
@@ -1126,7 +1123,7 @@ if (isEntry) {
     
     const sub = argv[1] || 'show';
     const ti = argv.indexOf('--target');
-    const targetId = ti >= 0 ? argv[ti + 1] : defaultTarget();
+    const targetId = ti >= 0 ? argv[ti + 1] : 'wb';
     try {
       if (sub === 'new') {
         const result = createProbe(targetId);
@@ -1275,15 +1272,6 @@ if (isEntry) {
     } catch (err) {
       console.error(`审计查询失败：${err?.message || err}`);
       process.exit(2);
-    }
-  } else if (argv[0] === '--dsh-repair') {
-    try {
-      const result = dshRepair({ apply: argv.includes('--yes') });
-      console.log(JSON.stringify(result, null, 2));
-      process.exit(result.ok ? 0 : 2);
-    } catch (err) {
-      console.error(`DSH 修复失败：${err?.message || err}`);
-      process.exit(3);
     }
   } else if (argv[0] === '--config') {
     

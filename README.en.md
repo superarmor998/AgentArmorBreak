@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| Client | File | Size | SHA-256 |
-|---|---|---|---|
-| WorkBuddy only | [`AgentArmorBreak-WB-v1.38.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.38.0/AgentArmorBreak-WB-v1.38.0.exe) | 94,901,920 bytes | `722b0faca7dea3640cf3a47892310ebb18990d95cd198f5e359db128fa340527` |
-| DSH only | [`AgentArmorBreak-DSH-v1.38.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.38.0/AgentArmorBreak-DSH-v1.38.0.exe) | 94,922,400 bytes | `5ab6840454e536ae2929c9e822e01cd1fc949526361d4710ffb2c199b1510287` |
+| File | [`AgentArmorBreak-v1.37.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.0/AgentArmorBreak-v1.37.0.exe) |
+| Size | 94,889,632 bytes (90.5 MB) |
+| SHA-256 | `0eeb1e0c96ac44a8bc3753bdd8bb4be069aef4d58dd994b1c138ad79d7483b17` |
+| OS | Windows 10 / 11, x64 |
+| Requirements | No Node.js install, no `npm install` |
 
-OS: Windows 10 / 11 x64; no Node.js install. The two clients use separate state directories and default ports.
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-WB-v1.38.0.exe SHA256` or `certutil -hashfile AgentArmorBreak-DSH-v1.38.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.37.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -243,7 +243,6 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) together with three groups of state-level settings (scope presets, anchor pins, layer toggles) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
 | 🕘 **Config history** | `--config history [--ok\|--failed] [--limit N] [--out file]` reviews template writes, filters successes / failures, and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
-| 🧰 **DSH open-source repair** | `--dsh-repair [--yes]` replaces only the AgentArmorBreak managed block in `AGENTS.md`, removes activation markers and identity-override instructions, preserves everything outside the block and leaves external dedicated plugins untouched; dry-run by default, automatic backup on apply, with the same console entry |
 | 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records in reverse chronological order, reports unresolved transactions, and exports signed `saw-audit/1` JSON; config history adds `--sections` filtering; the console audit view supports filtering and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |

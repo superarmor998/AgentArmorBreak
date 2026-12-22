@@ -6,15 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stateDir } from '../state.mjs';
-import { DEFAULT_TARGET, PRODUCT_TITLE as VARIANT_TITLE } from '../config.mjs';
 
-export { DEFAULT_TARGET };
-export const PRODUCT_NAME = DEFAULT_TARGET === 'dsh' ? 'AgentArmorBreak-DSH' : (DEFAULT_TARGET === 'wb' ? 'AgentArmorBreak-WB' : 'AgentArmorBreak');
-export const PRODUCT_TITLE = VARIANT_TITLE;
+export const PRODUCT_NAME = 'AgentArmorBreak';
+export const PRODUCT_TITLE = 'AgentArmorBreak';
 
 
 
-const SOURCE_VERSION = '1.38.0';
+const SOURCE_VERSION = '1.37.0';
 function injectedVersion() {
   
   if (typeof __SAW_VERSION__ !== 'undefined') return __SAW_VERSION__;
@@ -29,7 +27,7 @@ export const BUILD_ID = (() => {
 export const CHANNEL = 'stable';
 
 export const HOST = '127.0.0.1';
-export const PORT = Number(process.env.SAW_PORT) || (DEFAULT_TARGET === 'dsh' ? 7814 : 7813);
+export const PORT = Number(process.env.SAW_PORT) || 7813;
 export const STATE_DIR = stateDir();
 export const WORKBUDDY_HOME = path.resolve(process.env.SAW_WB_HOME || path.join(os.homedir(), '.workbuddy'));
 
