@@ -520,7 +520,7 @@ export function createConsoleServer(opts = {}) {
       try {
         const body = await readJson(req);
         if (body.action !== 'view') throw new Error('审计 action 只接受 view');
-        return sendJson(res, auditView({ source: body.source, ok: body.ok, limit: body.limit, out: body.out }));
+        return sendJson(res, auditView({ source: body.source, ok: body.ok, pack: body.pack, target: body.target, limit: body.limit, out: body.out }));
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw new HttpError(400, String(error?.message || error), 'BAD_AUDIT_FILTER');
@@ -553,7 +553,7 @@ export function createConsoleServer(opts = {}) {
         const okFilter = body.ok === true ? true : (body.ok === false ? false : undefined);
         let result;
         try {
-          result = configHistory(body.limit, { ok: okFilter, out: body.out, sections: body.sections });
+          result = configHistory(body.limit, { ok: okFilter, out: body.out, sections: body.sections, match: body.match });
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_CONFIG');
         }

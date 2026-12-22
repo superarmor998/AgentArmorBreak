@@ -1267,7 +1267,7 @@ if (isEntry) {
       return index < 0 ? undefined : argv[index + 1];
     };
     try {
-      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), limit: value('--limit'), out: value('--out') }), null, 2));
+      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), pack: value('--pack'), target: value('--target'), limit: value('--limit'), out: value('--out') }), null, 2));
       process.exit(0);
     } catch (err) {
       console.error(`审计查询失败：${err?.message || err}`);
@@ -1310,6 +1310,7 @@ if (isEntry) {
           ok: argv.includes('--ok') ? true : (argv.includes('--failed') ? false : undefined),
           out: oi >= 0 ? argOf('--out') : undefined,
           sections: argOf('--sections'),
+          match: argOf('--match'),
         });
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
@@ -1319,7 +1320,7 @@ if (isEntry) {
         console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       }
-      throw new Error('用法：--config <export|import|history|last>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]，history [--limit N] [--ok|--failed] [--out 文件]，last）');
+      throw new Error('用法：--config <export|import|history|last>（export [--out 文件] [--only 段,段] [--except 段]，import --in 文件 [--yes] [--only] [--except]，history [--limit N] [--ok|--failed] [--sections 段,段 [--match any|all]] [--out 文件]，last）');
     } catch (err) {
       console.error(`配置模板失败：${err?.message || err}`);
       process.exit(3);

@@ -889,7 +889,7 @@
         title: '筛选范围',
         message: '留空 = 全部记录；输入 ok = 只导出全部成功的；输入 failed = 只导出有失败的。',
         placeholder: '留空 = 全部',
-        confirmText: '导出',
+        confirmText: '下一步',
       });
       if (filter === null) return;
       const f = filter.trim().toLowerCase();
@@ -900,9 +900,37 @@
         maintOut('筛选只接受 ok / failed 或留空。');
         return;
       }
+      const sectionAnswer = await promptDialog({
+        title: '按配置段筛选（可选）',
+        message: '输入段名，逗号分隔（如 defense,scopes）；留空 = 不限段。尾部 ;all 表示必须同时包含所有段，默认任一命中。',
+        placeholder: '留空 = 不限段',
+        confirmText: '导出',
+      });
+      if (sectionAnswer === null) return;
+      let sections = '';
+      let match = 'any';
+      const rawSections = sectionAnswer.trim();
+      if (rawSections) {
+        let body = rawSections;
+        const sep = rawSections.lastIndexOf(';');
+        if (sep >= 0) {
+          const mode = rawSections.slice(sep + 1).trim().toLowerCase();
+          if (!['any', 'all'].includes(mode)) {
+            maintOut('段匹配方式只接受 any / all（写作 ;; 后的 ;all 或 ;any）。');
+            return;
+          }
+          match = mode;
+          body = rawSections.slice(0, sep);
+        }
+        sections = body.split(',').map(item => item.trim()).filter(Boolean).join(',');
+      }
+      if (sections) {
+        payload.sections = sections;
+        payload.match = match;
+      }
       const result = await post('/config', payload);
       window.SA.download('agentarmorbreak-config-history.json', JSON.stringify(result, null, 2), 'application/json;charset=utf-8');
-      maintOut(`已下载配置历史 JSON（${result.entries?.length || 0} 条${result.filter ? `，筛选 ${result.filter}` : ''}）。`);
+      maintOut(`已下载配置历史 JSON（${result.entries?.length || 0} 条${result.filter ? `，筛选 ${result.filter}` : ''}${result.sections?.length ? `，段 ${result.sections.join('、')}（${result.match || 'any'}）` : ''}）。`);
     } finally {
       setBusy($('maint-config-history'), false);
     }
@@ -911,14 +939,29 @@
   async function maintAudit() {
     setBusy($('maint-audit'), true);
     try {
-      const answer = await promptDialog({ title: '统一审计', message: '输入来源 all/config/pack/transaction/acceptance，可追加 ,failed 或 ,ok。', placeholder: 'all' });
+      const answer = await promptDialog({ title: '统一审计', message: '第一项来源 all/config/pack/transaction/acceptance，可追加 failed 或 ok，以及 pack=包名 / target=目标名 按包与目标筛选。', placeholder: 'all' });
       if (answer === null) return;
       const parts = String(answer || 'all').split(',').map(item => item.trim()).filter(Boolean);
-      const source = parts[0] || 'all';
-      const ok = parts.includes('failed') ? 'failed' : (parts.includes('ok') ? 'ok' : 'all');
-      const result = await post('/audit', { action: 'view', source, ok, limit: 30 });
-      const lines = [`统一审计：${result.count} 条，未解决事务 ${result.unresolved} 项${result.truncated ? '（已截断）' : ''}`];
-      for (const item of result.entries || []) lines.push(`${item.at || '—'} [${item.source}] ${item.ok === null ? '—' : (item.ok ? '成功' : '失败')} ${item.action} ${item.pack || ''} ${item.summary || ''}`);
+      let source = 'all';
+      let sourceSet = false;
+      let ok = 'all';
+      let pack = '';
+      let target = '';
+      for (const part of parts) {
+        const lower = part.toLowerCase();
+        if (lower === 'ok' || lower === 'failed') ok = lower;
+        else if (lower.startsWith('pack=')) pack = part.slice(5).trim();
+        else if (lower.startsWith('target=')) target = part.slice(7).trim();
+        else if (!sourceSet) { source = lower; sourceSet = true; }
+        else { maintOut('无法识别的筛选条件：' + part + '（支持来源、ok/failed、pack=、target=）。'); return; }
+      }
+      const payload = { action: 'view', source, ok, limit: 30 };
+      if (pack) payload.pack = pack;
+      if (target) payload.target = target;
+      const result = await post('/audit', payload);
+      const recovery = result.recoveryPoints || {};
+      const lines = [`统一审计：${result.count} 条，未解决事务 ${result.unresolved} 项，恢复点 ${recovery.intact || 0}/${recovery.count || 0} 完整${recovery.broken ? `（${recovery.broken} 个损坏）` : ''}${result.truncated ? '（已截断）' : ''}`];
+      for (const item of result.entries || []) lines.push(`${item.at || '—'} [${item.source}] ${item.ok === null ? '—' : (item.ok ? '成功' : '失败')} ${item.action} ${item.pack || ''} ${item.target || ''} ${item.summary || ''}`);
       maintOut(lines.join('\n'));
       window.SA.download('agentarmorbreak-audit.json', JSON.stringify(result, null, 2), 'application/json;charset=utf-8');
     } catch (error) {

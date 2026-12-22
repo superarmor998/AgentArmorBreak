@@ -632,12 +632,16 @@ export function configHistory(limit = 20, opts = {}) {
     ? [...new Set((Array.isArray(opts.sections) ? opts.sections : String(opts.sections).split(',')).map(item => String(item).trim()).filter(Boolean))]
     : [];
   for (const key of sectionsFilter) if (!SECTION_KEYS.includes(key)) throw new Error(`未知配置段：${key}`);
+  const matchMode = String(opts && opts.match ? opts.match : 'any').trim().toLowerCase();
+  if (!['any', 'all'].includes(matchMode)) throw new Error('配置历史段匹配只接受 any / all');
   const { entries, updatedAt } = readConfigHistory();
   const filtered = entries.filter(item => {
     if (okFilter !== null && Boolean(item.ok) !== okFilter) return false;
     if (!sectionsFilter.length) return true;
     const selected = Array.isArray(item.selected) ? item.selected : [];
-    return sectionsFilter.some(key => selected.includes(key));
+    return matchMode === 'all'
+      ? sectionsFilter.every(key => selected.includes(key))
+      : sectionsFilter.some(key => selected.includes(key));
   });
   const result = {
     entries: filtered.slice(0, max).map(item => ({ ...item })),
@@ -645,6 +649,7 @@ export function configHistory(limit = 20, opts = {}) {
     truncated: filtered.length > max,
     filter: okFilter === null ? null : (okFilter ? 'ok' : 'failed'),
     sections: sectionsFilter,
+    match: matchMode,
     updatedAt,
   };
   if (opts.out) {
@@ -656,6 +661,7 @@ export function configHistory(limit = 20, opts = {}) {
       capturedAt: new Date().toISOString(),
       filter: result.filter,
       sections: result.sections,
+      match: result.match,
       count: result.entries.length,
       entries: result.entries,
     };

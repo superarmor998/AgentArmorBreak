@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.37.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.0/AgentArmorBreak-v1.37.0.exe) |
-| Size | 94,889,632 bytes (90.5 MB) |
-| SHA-256 | `0eeb1e0c96ac44a8bc3753bdd8bb4be069aef4d58dd994b1c138ad79d7483b17` |
+| File | [`AgentArmorBreak-v1.37.1.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.1/AgentArmorBreak-v1.37.1.exe) |
+| Size | 94,898,336 bytes (90.5 MB) |
+| SHA-256 | `dedcd2631f5e3c9d0fd583c74bd15e413151dfefc52414b18f2865061282f9cc` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.37.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.37.1.exe SHA256`.
 
 ## 📑 Contents
 
@@ -242,8 +242,8 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🎯 **Named scopes** | `--scope save <id> --targets wb,dsh` saves a target allowlist, `--scope use <id>` enables it and `--scope off` disables it; while enabled, dry runs and real writes outside the allowlist are rejected before touching files, including prompt packs and boost, while restore stays available; an empty allowlist is never saved or enabled |
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) together with three groups of state-level settings (scope presets, anchor pins, layer toggles) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
-| 🕘 **Config history** | `--config history [--ok\|--failed] [--limit N] [--out file]` reviews template writes, filters successes / failures, and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
-| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records in reverse chronological order, reports unresolved transactions, and exports signed `saw-audit/1` JSON; config history adds `--sections` filtering; the console audit view supports filtering and download |
+| 🕘 **Config history** | `--config history [--ok\|--failed] [--sections a,b [--match any\|all]] [--limit N] [--out file]` reviews template writes, filters by outcome and section combination (`any` matches one, `all` requires every listed section), and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports outcome/section filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
+| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points; config history adds `--sections` filtering; the console audit view supports combined filters and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 

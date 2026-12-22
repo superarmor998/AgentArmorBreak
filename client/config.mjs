@@ -1,5 +1,4 @@
 export const PRODUCT = 'agentarmorbreak';
-
 export const APP_DIR_NAME = 'AgentArmorBreak';
 
 export const LEGACY_APP_DIR_NAMES = ['WorkBuddy-Prompt-Suite'];

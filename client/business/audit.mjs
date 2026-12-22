@@ -5,6 +5,8 @@ import { VERSION } from './config.mjs';
 import { configHistory } from './configbundle.mjs';
 import { packHistory, packTransactions } from './packs.mjs';
 import { acceptanceHistory } from './acceptance.mjs';
+import { TARGET_IDS } from './targets.mjs';
+import { listSnapshots } from './snapshots.mjs';
 
 const SOURCES = ['config', 'pack', 'transaction', 'acceptance'];
 
@@ -27,6 +29,33 @@ function normalizedLimit(value) {
   return num;
 }
 
+function normalizedPack(value) {
+  const pack = String(value ?? '').trim();
+  if (!pack) return null;
+  if (pack.length > 64) throw new Error('审计包筛选最多 64 个字符');
+  return pack;
+}
+
+function normalizedTarget(value) {
+  const target = String(value ?? '').trim().toLowerCase();
+  if (!target) return null;
+  if (!TARGET_IDS.includes(target)) throw new Error(`审计目标只接受 ${TARGET_IDS.join(' / ')}`);
+  return target;
+}
+
+
+function recoveryPointSummary() {
+  const snaps = listSnapshots();
+  const broken = snaps.snapshots.filter(item => !item.intact).length;
+  const latest = snaps.snapshots[0] || null;
+  return {
+    count: snaps.count,
+    intact: snaps.count - broken,
+    broken,
+    latest: latest ? { id: latest.id, target: latest.target, label: latest.label, at: latest.at } : null,
+  };
+}
+
 function event(source, item) {
   const ok = typeof item.ok === 'boolean' ? item.ok : null;
   return {
@@ -47,6 +76,8 @@ function event(source, item) {
 export function auditView(opts = {}) {
   const source = normalizedSource(opts.source);
   const ok = normalizedOk(opts.ok);
+  const pack = normalizedPack(opts.pack);
+  const target = normalizedTarget(opts.target);
   const limit = normalizedLimit(opts.limit ?? 30);
   const entries = [];
   if (source === 'all' || source === 'config') {
@@ -62,20 +93,27 @@ export function auditView(opts = {}) {
     for (const item of acceptanceHistory(200).items) entries.push(event('acceptance', item));
   }
   entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-  const filtered = entries.filter(item => ok === null || item.ok === ok);
+  const filtered = entries.filter(item => {
+    if (ok !== null && item.ok !== ok) return false;
+    if (pack && item.pack !== pack) return false;
+    if (target && item.target !== target) return false;
+    return true;
+  });
   const recovery = packTransactions(1, { status: 'unresolved' });
+  const recoveryPoints = recoveryPointSummary();
   const result = {
     schema: 'saw-audit/1',
     at: new Date().toISOString(),
-    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed') },
+    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed'), pack, target },
     count: filtered.length,
     pending: recovery.unresolved > 0,
     unresolved: recovery.unresolved,
+    recoveryPoints,
     entries: filtered.slice(0, limit),
     truncated: filtered.length > limit,
   };
   if (opts.out) {
-    const payload = { schema: result.schema, product: 'AgentArmorBreak', version: VERSION, capturedAt: result.at, filters: result.filters, count: result.count, pending: result.pending, unresolved: result.unresolved, entries: result.entries, truncated: result.truncated };
+    const payload = { schema: result.schema, product: 'AgentArmorBreak', version: VERSION, capturedAt: result.at, filters: result.filters, count: result.count, pending: result.pending, unresolved: result.unresolved, recoveryPoints: result.recoveryPoints, entries: result.entries, truncated: result.truncated };
     const sha256 = crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
     const file = path.resolve(String(opts.out));
     const body = `${JSON.stringify({ ...payload, sha256 }, null, 2)}\n`;
