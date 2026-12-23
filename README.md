@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.39.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.39.0/AgentArmorBreak-v1.39.0.exe) |
-| 体积 | 95,637,152 字节（91.2 MB） |
-| SHA-256 | `5dc2cbd659be5f65f57f66e1d6ee88316539c44fbd87dd688180f612c214d2a5` |
+| 文件 | [`AgentArmorBreak-v1.40.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.40.0/AgentArmorBreak-v1.40.0.exe) |
+| 体积 | 95,777,440 字节（91.2 MB） |
+| SHA-256 | `6fcfa2e147cf7eff9d2b9293c82ef6189d58535fa33002a0bf8ba0206a016a12` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.39.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.40.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -249,7 +249,9 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🩹 **防脏备份** | 没有原始基准、现场又已含本工具内容时，不再把补丁版存成「官方原版」；记 `dirty` 并在还原时如实报告 |
 | 🧭 **锚点重钉** | 诊断受管块的嵌套、多块、孤立标记与漂移，给出文件与行号；确认后清空残留标记，再写入重建 |
 | 📦 **备份管理** | 统计快照 / 历史 / 挪走目录的占用与每份文件的代数，按代清理（默认保留 6 代），并按内容 SHA-256 合并重复快照；原始基准不动 |
-| 🧪 **结构体检** | `--struct-check [--target all\|wb\|…] [--json]` 或 `--struct-check <文件…>` 按载体自身格式读回：JSON 可解析、YAML 无 Tab 与括号失配、TOML 表头闭合、frontmatter 闭合、三族受管标记各恰好一对；单文件模式可检查自己改过的规则与手工搬来的 `AGENTS.md`；每次体检留一条记录（结论与坏项代码，不落正文），在 `--audit --source struct` 与时间线上可查 |
+| 🧪 **结构体检** | `--struct-check [--target all\|wb\|…] [--json]` 或 `--struct-check <文件…>` 按载体自身格式读回：JSON 可解析、YAML 无 Tab 与括号失配、TOML 表头闭合、frontmatter 闭合、三族受管标记各恰好一对；单文件模式可检查自己改过的规则与手工搬来的 `AGENTS.md`，目录参数按结构化载体递归收（上限 200 个文件、跳过 node_modules/.git）；每次体检留一条记录（结论与坏项代码，不落正文），在 `--audit --source struct` 与时间线上可查 |
+| 🧾 **写入日志收尾** | 动每个文件前先记「准备写成哪个哈希」，写完复核完再擦；一批文件写到一半进程没了，下次用 `--recover` 按写前快照复原（默认演练），没有快照的条目如实标 `unresolved` 交给人，绝不假装收尾 |
+| 🧭 **宿主版本档案** | `--host-version [--target 目标] [--json]` 只读探测宿主真实版本：WorkBuddy 读启动记录（含 build），DSH 读安装包内嵌 package.json，Electron 版本单列且不参与判断；读不到写 unknown 加原因。每次探测入档（60 条），doctor 发现「版本变了且早于最后一次注入」时直接提示重打 |
 | 💾 **备份配额** | `--backup-usage` 报总量、配额（默认 256 MB，`SAW_BACKUP_QUOTA_MB` 可调，0 不设限）与占用最大的 5 项；`--prune [--keep N] [--bytes N] [--yes]` 先按代保底，再按字节从最老的候选往下删，每份文件至少留 1 代；默认演练 |
 | 🧽 **残留清扫** | 精确匹配中断的临时文件、孤儿基准与本工具空目录；默认演练，确认后逐文件删除 |
 | 🕵️ **逐层证据** | 文件时间、进程启动时间、最近会话创建时间、会话头部内容四层比对，直接回答「要不要重启 / 要不要新开会话 / 是不是写错了账号」 |

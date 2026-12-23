@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.39.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.39.0/AgentArmorBreak-v1.39.0.exe) |
-| Size | 95,637,152 bytes (91.2 MB) |
-| SHA-256 | `5dc2cbd659be5f65f57f66e1d6ee88316539c44fbd87dd688180f612c214d2a5` |
+| File | [`AgentArmorBreak-v1.40.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.40.0/AgentArmorBreak-v1.40.0.exe) |
+| Size | 95,777,440 bytes (91.2 MB) |
+| SHA-256 | `6fcfa2e147cf7eff9d2b9293c82ef6189d58535fa33002a0bf8ba0206a016a12` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.39.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.40.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -202,7 +202,9 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🩹 **Dirty-backup guard** | When no original baseline exists but the file already carries this tool's content, the patched copy is never stored as the "official original"; it is marked `dirty` and restore reports it honestly |
 | 🧭 **Anchor repair** | Diagnoses nested, duplicated, orphaned or drifted `[[wbps:begin]]` / `[[wbps:end]]` markers with file and line numbers, then clears the residue so the next write re-pins a clean block |
 | 📦 **Backup management** | Reports snapshot / history / moved-directory usage and per-file generations; prunes by generation (6 kept by default) and merges byte-identical snapshots by content SHA-256; never touches the original baseline |
-| 🧪 **Structure check** | `--struct-check [--target all\|wb\|…] [--json]` or `--struct-check <file…>` reads every carrier back in its own format: JSON parses, YAML has no tabs or unbalanced brackets, TOML headers close, frontmatter closes, all three managed marker families appear exactly once; single-file mode checks rules you edited by hand and an `AGENTS.md` you copied in; each run leaves a record (verdict plus issue codes, never the body) visible in `--audit --source struct` |
+| 🧪 **Structure check** | `--struct-check [--target all\|wb\|…] [--json]` or `--struct-check <file…>` reads every carrier back in its own format: JSON parses, YAML has no tabs or unbalanced brackets, TOML headers close, frontmatter closes, all three managed marker families appear exactly once; single-file mode checks rules you edited by hand and an `AGENTS.md` you copied in, and a directory argument recurses over structured carriers (200 files max, node_modules/.git skipped); each run leaves a record (verdict plus issue codes, never the body) visible in `--audit --source struct` |
+| 🧾 **Write journal** | Before touching a file the tool records the hash it is about to write and clears it once the post-write check passes; if the process dies mid-batch, `--recover` restores those files from their pre-write snapshots (dry run by default) and marks entries without a snapshot as `unresolved` instead of pretending the batch finished |
+| 🧭 **Host version log** | `--host-version [--target id] [--json]` reads the real host version only: WorkBuddy's launch record (with build), DSH's packaged `package.json`; the Electron version is reported separately and never used for compatibility. Unknown reads come back as `unknown` plus a reason. Every probe is archived (60 entries), and doctor warns when the host version changed after the last injection |
 | 💾 **Backup quota** | `--backup-usage` reports total, quota (256 MB by default, `SAW_BACKUP_QUOTA_MB`, 0 disables) and the five largest items; `--prune [--keep N] [--bytes N] [--yes]` keeps generations first, then drops the oldest candidates until the byte target is met, always leaving one generation per file; dry run by default |
 | 🧽 **Residue cleanup** | Exact-match scan for interrupted temp files, orphan baselines and empty tool directories; dry-run by default, per-file delete only after confirmation |
 | 🕵️ **Layer evidence** | Compares file mtime, process start time, newest session creation time and the session header content to answer "restart, new session, or wrong account?" |

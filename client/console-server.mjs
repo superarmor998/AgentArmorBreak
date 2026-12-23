@@ -20,6 +20,8 @@ import {
 import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
 import { changePreview } from './business/diffview.mjs';
 import { scanPath as scanStructPath, scanTarget as scanStructTarget, structCheckHistory } from './business/structcheck.mjs';
+import { hostVersionAll, hostVersionHistory, probeHostVersion } from './business/hostversion.mjs';
+import { journalState } from './business/journal.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
@@ -334,6 +336,19 @@ export function createConsoleServer(opts = {}) {
           targets: reports,
         };
       }));
+    }
+    
+    if (pathname === '/api/host-version' && method === 'GET') {
+      if (url.searchParams.get('history') === '1') {
+        return sendJson(res, await guard(() => hostVersionHistory(Number(url.searchParams.get('limit')) || 20)));
+      }
+      const want = url.searchParams.get('target');
+      if (want) return sendJson(res, await guard(() => probeHostVersion(targetById(want).id)));
+      return sendJson(res, await guard(() => hostVersionAll()));
+    }
+    
+    if (pathname === '/api/journal' && method === 'GET') {
+      return sendJson(res, await guard(() => journalState()));
     }
     if (pathname === '/api/injection/inject' && method === 'POST') {
       const body = await readJson(req);

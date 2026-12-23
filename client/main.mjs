@@ -19,9 +19,11 @@ import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { injectLayer, resolveTargetFile, restoreLayer } from './business/injector.mjs';
 import { targetById, TARGET_IDS } from './business/targets.mjs';
-import { formatPathScan, formatScan as formatStructScan, recordStructCheck, scanPath as scanStructPath, scanTarget as scanStructTarget } from './business/structcheck.mjs';
+import { formatPathScan, formatScan as formatStructScan, recordStructCheck, scanPath as scanStructPath, scanPathTree as scanStructTree, formatTreeScan, scanTarget as scanStructTarget } from './business/structcheck.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
 import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
+import { hostVersionAll, probeHostVersion, recordHostVersions, formatHostVersion } from './business/hostversion.mjs';
+import { recoverJournal, formatRecovery } from './business/journal.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { anchorPinState, reanchor } from './business/anchors.mjs';
 import { checkIdempotency } from './business/idempotent.mjs';
@@ -922,6 +924,15 @@ if (isEntry) {
     const dryRun = !argv.includes('--yes');
     const requireClosed = argv.includes('--require-closed');
     try {
+      
+      
+      if (!dryRun) {
+        const recovery = recoverJournal({ dryRun: false });
+        if (recovery.present && recovery.counts.total) {
+          const summary = `收尾残留写入 ${recovery.counts.total} 条（复原 ${recovery.counts.restored}，已完成 ${recovery.counts.completed}，无法复原 ${recovery.counts.unresolved}）`;
+          if (!argv.includes('--json')) console.error(summary);
+        }
+      }
       const result = inject
         ? injectLayer(layer, undefined, { target: targetId, dryRun, requireClosed })
         : restoreLayer(layer, { target: targetId, dryRun, requireClosed });
@@ -1244,6 +1255,44 @@ if (isEntry) {
       console.error(`锚点重钉失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (argv.includes('--host-version')) {
+    
+    const ti = argv.indexOf('--target');
+    const targetArg = ti >= 0 ? String(argv[ti + 1] || 'all') : 'all';
+    try {
+      if (targetArg === 'all') {
+        const report = hostVersionAll();
+        if (argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+        else console.log(formatHostVersion(report));
+        process.exit(0);
+      }
+      const probe = probeHostVersion(targetById(targetArg).id);
+      const recorded = recordHostVersions([probe]);
+      if (argv.includes('--json')) {
+        console.log(JSON.stringify({ schema: 'saw-host-version/1', at: new Date().toISOString(), ...probe, stale: recorded.stale }, null, 2));
+      } else {
+        console.log(formatHostVersion({
+          targets: [probe],
+          stale: recorded.stale,
+          unknown: probe.version === 'unknown' ? [probe.target] : [],
+        }));
+      }
+      process.exit(0);
+    } catch (err) {
+      console.error(`宿主版本探测失败：${process.env.SAW_DEBUG ? (err?.stack || err) : (err?.message || err)}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--recover')) {
+    
+    try {
+      const report = recoverJournal({ dryRun: !argv.includes('--yes') });
+      if (argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+      else console.log(formatRecovery(report));
+      process.exit(report.exitCode || 0);
+    } catch (err) {
+      console.error(`写入日志收尾失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv.includes('--struct-check')) {
     
     const ti = argv.indexOf('--target');
@@ -1259,16 +1308,24 @@ if (isEntry) {
     }
     try {
       if (loose.length) {
-        const results = loose.map(item => scanStructPath(item));
+        
+        
+        const results = loose.map((item) => {
+          let isDir = false;
+          try { isDir = fs.statSync(path.resolve(item)).isDirectory(); } catch { isDir = false; }
+          return isDir
+            ? { kind: 'dir', result: scanStructTree(item) }
+            : { kind: 'file', result: scanStructPath(item) };
+        });
         const merged = {
           schema: 'saw-struct-file/1',
           at: new Date().toISOString(),
-          ok: results.every(item => item.ok),
-          files: results,
+          ok: results.every(item => item.result.ok),
+          files: results.map(item => item.result),
         };
         recordStructCheck(merged, 'path');
         if (argv.includes('--json')) console.log(JSON.stringify(merged, null, 2));
-        else console.log(results.map(formatPathScan).join('\n\n'));
+        else console.log(results.map(item => (item.kind === 'dir' ? formatTreeScan(item.result) : formatPathScan(item.result))).join('\n\n'));
         process.exit(merged.ok ? 0 : 1);
       }
       const ids = targetArg === 'all' ? [...TARGET_IDS] : [targetById(targetArg).id];

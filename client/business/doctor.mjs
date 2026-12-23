@@ -25,6 +25,8 @@ import { TARGET_IDS, targetById } from './targets.mjs';
 import { diagnoseAnchors } from './anchors.mjs';
 import { backupUsage } from './backups.mjs';
 import { scanTarget as scanStructTarget } from './structcheck.mjs';
+import { probeHostVersion, hostVersionHistory } from './hostversion.mjs';
+import { journalState } from './journal.mjs';
 import { RULE_FILES } from './rules-content.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
@@ -381,6 +383,48 @@ function checkConflicts() {
 }
 
 
+function checkHostVersion() {
+  let history = [];
+  try { history = hostVersionHistory(60).items || []; } catch { history = []; }
+  const rows = [];
+  const bumped = [];
+  for (const id of ['wb', 'dsh']) {
+    let probe;
+    try { probe = probeHostVersion(id); } catch { continue; }
+    if (!probe || probe.version === 'unknown') { rows.push(`${id}=读不到`); continue; }
+    rows.push(`${id}=${probe.version}`);
+    const prev = history.find(item => item.target === id && item.version && item.version !== 'unknown') || null;
+    if (prev !== null) {
+      const prevVersion = String(prev.version || '');
+      if (prevVersion && prevVersion !== probe.version) bumped.push(`${id} ${prevVersion} → ${probe.version}`);
+    }
+  }
+  if (bumped.length) {
+    return finding(
+      'warn',
+      `宿主版本变了：${bumped.join('，')}`,
+      '升级会整份覆盖宿主自带的提示词与规则文件，受管块通常在升级后就没了。'
+      + '跑一次 --rearm --yes 补回（只补护照里记过的条目），再用 --host-version 看档案。',
+    );
+  }
+  return finding('info', '宿主版本未变', rows.join('，') || '未探测到宿主');
+}
+
+
+
+function checkJournal() {
+  const state = journalState();
+  if (!state.present) return finding('info', '写入日志干净', '没有未收尾的写入，上一轮注入完整走完了。');
+  const sample = (state.entries || []).slice(0, 3).map(item => item.rel).join('，');
+  return finding(
+    'warn',
+    `写入日志有 ${state.count} 条未收尾`,
+    `${sample}${state.count > 3 ? ' 等' : ''}。上一轮注入写入过程中断了：先 --recover 演练看清会动哪几份，`
+    + '确认后 --recover --yes 用写前快照收尾。',
+  );
+}
+
+
 function checkPort() {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port: PORT });
@@ -426,6 +470,8 @@ export async function runDoctor() {
     push(checkAnchors());
     push(checkStructure());
     push(checkConflicts());
+    push(checkJournal());
+    push(checkHostVersion());
     push(checkBackups());
     push(await checkPort());
   } catch (err) {

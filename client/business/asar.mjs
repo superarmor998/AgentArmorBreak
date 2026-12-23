@@ -107,6 +107,27 @@ export function inspectAsar(file) {
   }
 }
 
+
+
+export function readAsarPackage(file) {
+  const target = path.resolve(String(file || ''));
+  let fd = null;
+  try {
+    if (!fs.existsSync(target)) return { ok: false, file: target, error: '文件不存在' };
+    fd = fs.openSync(target, 'r');
+    const header = readHeader(fd);
+    const list = flatten(header.tree);
+    const pkgEntry = list.find(item => item.rel === 'package.json');
+    if (!pkgEntry || pkgEntry.unpacked) return { ok: false, file: target, error: 'asar 里没有内嵌 package.json' };
+    const data = JSON.parse(readEntry(fd, header, pkgEntry).toString('utf8'));
+    return { ok: true, file: target, package: { name: data.name || '', version: data.version || '', main: data.main || '' } };
+  } catch (error) {
+    return { ok: false, file: target, error: String(error && error.message ? error.message : error) };
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { } }
+  }
+}
+
 export function extractAsar(file, outDir, opts = {}) {
   const source = path.resolve(String(file || ''));
   const out = path.resolve(String(outDir || ''));

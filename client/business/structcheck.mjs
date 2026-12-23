@@ -352,6 +352,84 @@ export function formatPathScan(result) {
 
 
 
+
+const TREE_MAX_FILES = 200;
+const TREE_MAX_DEPTH = 6;
+const TREE_SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build-out', 'release', 'backups', '.cache']);
+const TREE_EXTS = new Set(['.json', '.yml', '.yaml', '.toml', '.md', '.mdc', '.markdown']);
+
+function collectTree(dir, depth, acc, skipped) {
+  if (depth > TREE_MAX_DEPTH || acc.length >= TREE_MAX_FILES) return acc;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return acc; }
+  for (const entry of entries) {
+    if (acc.length >= TREE_MAX_FILES) break;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (TREE_SKIP_DIRS.has(entry.name)) { skipped.push(`${full}（目录跳过）`); continue; }
+      collectTree(full, depth + 1, acc, skipped);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    if (!TREE_EXTS.has(path.extname(entry.name).toLowerCase())) continue;
+    acc.push(full);
+  }
+  return acc;
+}
+
+export function scanPathTree(dir) {
+  const abs = path.resolve(String(dir));
+  let isDir = false;
+  try { isDir = fs.statSync(abs).isDirectory(); } catch { isDir = false; }
+  if (!isDir) {
+    return {
+      schema: 'saw-struct-tree/1',
+      at: new Date().toISOString(),
+      dir: abs,
+      ok: false,
+      counts: { files: 0, broken: 0, warn: 0, truncated: false },
+      files: [],
+      issues: [issue('fatal', 'dir.missing', '目录不存在或不是目录', null)],
+    };
+  }
+  const skipped = [];
+  const paths = collectTree(abs, 0, [], skipped);
+  const files = paths.map(item => scanPath(item));
+  const broken = files.filter(item => !item.ok);
+  const truncated = paths.length >= TREE_MAX_FILES;
+  return {
+    schema: 'saw-struct-tree/1',
+    at: new Date().toISOString(),
+    dir: abs,
+    ok: broken.length === 0,
+    counts: {
+      files: files.length,
+      broken: broken.length,
+      warn: files.reduce((n, item) => n + (item.issues || []).filter(i => i.level === 'warn').length, 0),
+      truncated,
+      skipped: skipped.length,
+    },
+    files,
+    issues: [],
+  };
+}
+
+export function formatTreeScan(report) {
+  const lines = [`结构体检：${report.dir} · ${report.counts.files} 个载体 · 不合格 ${report.counts.broken} · 提示 ${report.counts.warn}`];
+  for (const file of report.files) {
+    if (file.ok && !(file.issues || []).length) continue;
+    lines.push(`${file.ok ? '!' : '✗'} ${file.file} [${file.kind}]`);
+    for (const item of file.issues || []) {
+      lines.push(`    ${item.level === 'fatal' ? '✗' : '!'} ${item.msg}${item.line ? `（第 ${item.line} 行）` : ''}`);
+    }
+  }
+  if (report.counts.truncated) lines.push(`（文件数已达上限 ${TREE_MAX_FILES}，其余未扫；缩小目录再跑一次）`);
+  lines.push(report.ok ? '结论：目录内结构化载体都能按自身格式读回。' : '结论：目录内有载体解析不合格。');
+  return lines.join('\n');
+}
+
+
+
 function readHistoryFile() {
   try {
     const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));

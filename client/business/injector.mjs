@@ -27,6 +27,7 @@ import { boostEnabled, withBoostBody } from './boost.mjs';
 import { assertProcessGate } from './procgate.mjs';
 import { assertTargetInScope } from './scopes.mjs';
 import { checkFile as structCheck } from './structcheck.mjs';
+import { journalBegin, journalFinish } from './journal.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -528,6 +529,16 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       
       let beforeHash = null;
       try { beforeHash = shaText(fs.readFileSync(file)); } catch { }
+      
+      
+      journalBegin({
+        file,
+        rel: relFull,
+        target: target.id,
+        afterSha: shaText(next),
+        snapshot: backup.snapshot || null,
+        existed: backup.existed,
+      });
       atomicWrite(file, next);
       
       
@@ -553,8 +564,10 @@ export function injectLayer(layer = 'all', content, opts = {}) {
           line: first ? first.line : null,
           rolledBack,
         });
+        journalFinish(file);
         continue;
       }
+      journalFinish(file);
       
       
       let anchorKind = null;
@@ -741,8 +754,10 @@ export function restoreLayer(layer = 'all', opts = {}) {
             removed.push(relFull);
           }
         } else if (next !== current) {
-          backupFile(target, relFull, file, entry, canary);
+          const rb = backupFile(target, relFull, file, entry, canary);
+          journalBegin({ file, rel: relFull, target: target.id, afterSha: shaText(next), snapshot: rb.snapshot || null, existed: true });
           atomicWrite(file, next);
+          journalFinish(file);
           stripped.push(relFull);
         }
         if (entry.dirty && entry.existed) dirtyRestored.push(relFull);

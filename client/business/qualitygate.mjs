@@ -13,12 +13,36 @@ import { rearmAll } from './rearm.mjs';
 import { systemTierReport } from './systemtier.mjs';
 import { manifestStats } from './manifest.mjs';
 import { budgetAll } from './budget.mjs';
+import { scanTarget as scanStructTarget } from './structcheck.mjs';
+import { resolveTargetFile } from './injector.mjs';
+import { TARGET_IDS, targetById } from './targets.mjs';
+import { journalState } from './journal.mjs';
 
 const CODE = Object.freeze({
   ok: 0,
   fixable: 1,
   manual: 2,
 });
+
+
+
+function structReport() {
+  const bad = [];
+  let broken = 0;
+  for (const id of TARGET_IDS) {
+    try {
+      const report = scanStructTarget(id, targetById(id), (t, root, rel) => resolveTargetFile(t, root, rel));
+      if (!report || !report.counts) continue;
+      broken += report.counts.broken || 0;
+      for (const file of report.files || []) {
+        if (!file.ok && !file.missing && !file.skipped) bad.push(`${id}:${file.rel}`);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return { broken, bad };
+}
 
 export function qualityGate() {
   const integrity = integrityReport(BUILTIN_MANIFEST, {});
@@ -62,6 +86,21 @@ export function qualityGate() {
     issues.push(`系统层待补 ${tier.totals.pending} 个文件，执行 --system-tier-apply --yes 可修`);
   }
 
+  
+  
+  const struct = structReport();
+  if (struct.broken > 0) {
+    code = Math.max(code, CODE.manual);
+    issues.push(`落盘结构不合格 ${struct.broken} 处（${struct.bad.slice(0, 3).join('，')}），执行 --struct-check 看明细`);
+  }
+
+  
+  const journal = journalState();
+  if (journal.present) {
+    code = Math.max(code, CODE.fixable);
+    issues.push(`写入日志有 ${journal.count} 条未收尾，执行 --recover --yes 可收尾`);
+  }
+
   return {
     at: new Date().toISOString(),
     ok: code === CODE.ok,
@@ -76,6 +115,8 @@ export function qualityGate() {
       systemTierPending: tier.totals.pending,
       systemTierPatched: tier.totals.patched,
       budgetOver: budget.over,
+      structBroken: struct.broken,
+      journalPending: journal.count,
     },
     manifest: manifestStats(),
   };
