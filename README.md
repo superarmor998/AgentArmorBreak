@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.37.5.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.5/AgentArmorBreak-v1.37.5.exe) |
-| 体积 | 95,434,912 字节（91.0 MB） |
-| SHA-256 | `0b79d17ab18e45822d72e2e7540e4134df2a2498a8642fb3c8b47be68baa1afb` |
+| 文件 | [`AgentArmorBreak-v1.37.7.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.7/AgentArmorBreak-v1.37.7.exe) |
+| 体积 | 95,574,176 字节（91.1 MB） |
+| SHA-256 | `c23920c7169e956045df268119d6bbddd2da3b795c650d9232b24c565af86a8d` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.37.5.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.37.7.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -74,6 +74,7 @@
 | Claude Code | 扩展 | 1（项目记忆） | `CLAUDE.md` 受管块 | — |
 | ZCode | 扩展 | 1（指令文件） | `AGENTS.md` 受管块 | — |
 | Cursor | 扩展 | 1（规则文件） | `.cursor/rules/*.mdc` | — |
+| Antigravity | 扩展 | 1（全局规则） | `~/.gemini/config/AGENTS.md` 受管块（新建时补 `always_on` 头） | — |
 
 一等支持意味着**系统层载体替换、启动重打、指令预算、身份清洗**这些真正决定效果的能力全部可用；
 扩展目标只做分层注入与还原，报告里会明确标注哪些能力不适用，不假装全都能干。
@@ -236,6 +237,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🔍 **三态自证** | 已载入 / 缺失 / 可疑分开判，附可粘贴验证口令与人工复核流程 |
 | 🚦 **单一门禁** | 完整性 + 自证 + 重打 + 系统层 + 预算聚合为一个退出码（0 绿 / 1 可修 / 2 需人工） |
 | 📏 **指令预算** | 双尺子：文件字符数与注入串长分开算（宿主按整个文件截断），接近或超出预算直接报出该压什么 |
+| 🧪 **落盘复核** | 写盘后立刻按载体自身格式读回（JSON / YAML / TOML / Markdown frontmatter + 受管标记成对），不合格就用刚拍的快照回滚该文件，绝不留下「改了、报成功、宿主读不到」的半坏配置 |
 | 🧾 **改写账本** | 每次注入 / 还原 / 系统层替换留一行流水，带前后 SHA-256，可查可追溯 |
 | 🧹 **无条件卸载** | 还原 + 四类残留清扫（含孤儿受管块）+ 复核，还原失败也照样清干净 |
 | 🎚️ **注入位置抢占** | `priority` 字段支持 `-999` 抢在官方身份段（`harness:identity` = -1000）之前，成为模型读到的第一段指令 |

@@ -42,7 +42,7 @@ export function analyzePE(filePath) {
   try {
     stat = fs.statSync(resolved);
     if (!stat.isFile()) return { error: '路径不是文件' };
-    if (stat.size > 128 * 1024 * 1024) return { path: resolved, error: '文件超过 128MB 上限' };
+    if (stat.size > 512 * 1024 * 1024) return { path: resolved, error: '文件超过 512MB 上限' };
     data = fs.readFileSync(resolved);
   } catch (error) {
     return { path: resolved, error: `读取失败：${errorText(error)}` };
@@ -62,7 +62,11 @@ export function analyzePE(filePath) {
     entropy: entropy(data),
   };
   if (data.length < 0x40 || data[0] !== 0x4d || data[1] !== 0x5a) {
-    result.error = '不是 PE 文件';
+    const head = data.subarray(0, 8);
+    const container = head.toString('latin1').startsWith('Rar!') ? 'RAR 压缩包'
+      : head.subarray(0, 6).equals(Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c])) ? '7z 压缩包'
+      : head.subarray(0, 2).toString('latin1') === 'PK' ? 'ZIP / ASAR 包' : null;
+    result.error = container ? `不是 PE 文件（${container}），先解包再对里面的 exe 体检` : '不是 PE 文件';
     return result;
   }
   try {

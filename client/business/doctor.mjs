@@ -20,6 +20,7 @@ import { classifyIntegrity, describeReason, reasonTitle } from '../reasons.mjs';
 import { fingerprint } from '../fingerprint.mjs';
 import { planeMeta, TAMPER_LOCK_THRESHOLD } from '../ledger.mjs';
 import { personalDir, passportState } from './injector.mjs';
+import { TARGET_IDS } from './targets.mjs';
 import { diagnoseAnchors } from './anchors.mjs';
 import { backupUsage } from './backups.mjs';
 import { RULE_FILES } from './rules-content.mjs';
@@ -331,7 +332,7 @@ function checkBackups() {
 
 function checkConflicts() {
   const hits = [];
-  for (const id of ['wb', 'dsh', 'codex', 'claude', 'zcode', 'cursor']) {
+  for (const id of TARGET_IDS) {
     let state;
     try { state = passportState(id); } catch { continue; }
     for (const item of state.files || []) {

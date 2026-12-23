@@ -15,10 +15,11 @@ import { bus } from './business/bus.mjs';
 import { ackTerms, sessionConsentedNow, termsState } from './terms-gate.mjs';
 import { TERMS_TEXT, TERMS_VERSION } from './terms.mjs';
 import {
-  buildPlan, getInjectionStatus, injectLayer, passportState, restoreLayer, targetList,
+  buildPlan, getInjectionStatus, injectLayer, passportState, resolveTargetFile, restoreLayer, targetList,
 } from './business/injector.mjs';
 import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
 import { changePreview } from './business/diffview.mjs';
+import { scanTarget as scanStructTarget } from './business/structcheck.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
@@ -298,6 +299,27 @@ export function createConsoleServer(opts = {}) {
         layer: url.searchParams.get('layer') || 'all',
       })));
     }
+    
+    if (pathname === '/api/structcheck' && method === 'GET') {
+      return sendJson(res, await guard(() => {
+        const want = url.searchParams.get('target') || 'wb';
+        const ids = want === 'all' ? [...TARGET_IDS] : [targetById(want).id];
+        const reports = ids.map(id => scanStructTarget(id, targetById(id), (t, root, rel) => resolveTargetFile(t, root, rel)));
+        return {
+          schema: 'saw-struct/1',
+          at: new Date().toISOString(),
+          ok: reports.every(item => item.ok),
+          counts: reports.reduce((acc, item) => ({
+            files: acc.files + item.counts.files,
+            checked: acc.checked + item.counts.checked,
+            missing: acc.missing + item.counts.missing,
+            broken: acc.broken + item.counts.broken,
+            warn: acc.warn + item.counts.warn,
+          }), { files: 0, checked: 0, missing: 0, broken: 0, warn: 0 }),
+          targets: reports,
+        };
+      }));
+    }
     if (pathname === '/api/injection/inject' && method === 'POST') {
       const body = await readJson(req);
       const target = body.target || 'wb';
@@ -313,6 +335,9 @@ export function createConsoleServer(opts = {}) {
       }
       if (!dryRun && result.skippedEncoding?.length) {
         event('inject', `${result.skippedEncoding.length} 个文件不是干净 UTF-8，已跳过不写`, 'warn');
+      }
+      if (!dryRun && result.structFailed?.length) {
+        event('inject', `${result.structFailed.length} 个文件结构复核不合格，已回滚不写`, 'warn');
       }
       audit('inject', {
         target, layer: body.layer || 'all', dryRun, files: result.changed, dirty: result.dirty || [],

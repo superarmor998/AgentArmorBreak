@@ -1366,6 +1366,33 @@
     }
   }
 
+  async function maintStruct() {
+    setBusy($('maint-struct'), true);
+    try {
+      const report = await api(`/structcheck?target=${encodeURIComponent(state.target)}`);
+      const counts = report.counts || {};
+      const lines = [`结构体检（${report.targetName || state.target}）：检查 ${counts.checked || 0} 个文件 · 不合格 ${counts.broken || 0} · 提示 ${counts.warn || 0}`];
+      for (const item of report.targets || []) {
+        for (const file of item.files || []) {
+          if (file.missing) { lines.push(`· ${file.rel} 尚未落盘`); continue; }
+          if (file.skipped) { lines.push(`· ${file.rel} 跳过（${file.skipped}）`); continue; }
+          lines.push(`${file.ok ? '✓' : '✗'} ${file.rel} [${file.kind}]`);
+          for (const mark of file.issues || []) {
+            lines.push(`   ${mark.level === 'fatal' ? '✗' : '!'} ${mark.msg}${mark.line ? `（第 ${mark.line} 行）` : ''}`);
+          }
+        }
+      }
+      lines.push('', report.ok ? '结论：已落盘载体都能按自身格式读回。' : '结论：有载体解析不合格——宿主读不到等于没注入，先修再注入。');
+      maintOut(lines.join('\n'));
+      if (!report.ok) toast(`结构体检：${counts.broken} 个文件不合格`, true);
+      else toast('结构体检通过');
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-struct'), false);
+    }
+  }
+
   async function maintDiff() {
     setBusy($('maint-diff'), true);
     try {
@@ -2535,6 +2562,7 @@
       ['maint-skills-install', maintSkillsInstall],
       ['maint-skills-uninstall', maintSkillsUninstall],
       ['maint-diff', maintDiff],
+      ['maint-struct', maintStruct],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],

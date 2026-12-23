@@ -426,14 +426,38 @@ export function selfCheck(targetId = 'wb') {
 }
 
 export function workBuddyProcesses() {
-  return processIds().map(pid => ({ name: 'WorkBuddy.exe', pid }));
+  return processIds().map(pid => {
+    let name = 'WorkBuddy-app.exe';
+    try {
+      const stdout = execFileSync('tasklist.exe', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      const match = /^"([^"]+)"/.exec(stdout.trim());
+      if (match) name = match[1];
+    } catch {}
+    return { name, pid };
+  });
 }
 
 function findExecutable() {
   const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean);
+  const rels = [
+    'WorkBuddy/WorkBuddy.exe',
+    'Programs/WorkBuddy/WorkBuddy.exe',
+    'WorkBuddy/WorkBuddy-app.exe',
+    'Programs/WorkBuddy/WorkBuddy-app.exe',
+  ];
   for (const root of roots) {
-    for (const rel of ['Programs/WorkBuddy/WorkBuddy.exe', 'WorkBuddy/WorkBuddy.exe']) {
+    for (const rel of rels) {
       const candidate = path.join(root, rel);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  
+  for (const root of roots) {
+    const versions = path.join(root, 'WorkBuddy', 'versions');
+    let names = [];
+    try { names = fs.readdirSync(versions).sort().reverse(); } catch { continue; }
+    for (const name of names) {
+      const candidate = path.join(versions, name, 'WorkBuddy-app.exe');
       if (fs.existsSync(candidate)) return candidate;
     }
   }

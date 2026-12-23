@@ -23,6 +23,7 @@ export const BUDGETS = Object.freeze({
   claude: 0,
   zcode: 0,
   cursor: 0,
+  antigravity: 0,
 });
 
 const WARN_RATIO = 0.85;

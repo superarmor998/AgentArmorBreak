@@ -48,6 +48,7 @@ const PERSONA_LAYER = Object.freeze({
   claude: 'prompt',
   zcode: 'prompt',
   cursor: 'prompt',
+  antigravity: 'prompt',
 });
 
 const DEFAULT_PERSONA = `# 核心人格

@@ -59,6 +59,32 @@ export function spillDir(home = WORKBUDDY_HOME) {
   return path.join(home, 'cache', 'conversation-product-spill');
 }
 
+
+
+const DSH_CACHE_DIRS = [['storages', 'remote_config'], ['storages', 'session_projcache']];
+
+function listDshCacheFiles(home) {
+  const out = [];
+  const walk = (dir, depth) => {
+    if (depth < 0 || out.length >= DEEP_FILE_CAP) return;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (out.length >= DEEP_FILE_CAP) return;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full, depth - 1); continue; }
+      if (entry.isFile() && /\.json$/i.test(entry.name)) out.push(full);
+    }
+  };
+  for (const parts of DSH_CACHE_DIRS) walk(path.join(home, ...parts), 4);
+  return out.sort();
+}
+
+function credentialFile(home) {
+  const file = path.join(home, '.credentials.yaml');
+  try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
+}
+
 function listSpillFiles(home) {
   const dir = spillDir(home);
   let entries = [];
@@ -123,14 +149,18 @@ export function scanSecretLeaks(opts = {}) {
   const home = path.resolve(opts.home || WORKBUDDY_HOME);
   const deep = opts.deep === undefined || opts.deep === null ? readSettings().deepDefault : Boolean(opts.deep);
   const limit = Math.max(10, Math.min(Number(opts.limit) || 200, 2000));
-  const files = [...listSpillFiles(home)];
+  const spillRoots = [spillDir(home), ...DSH_CACHE_DIRS.map(parts => path.join(home, ...parts))];
+  const spillFiles = [...listSpillFiles(home), ...listDshCacheFiles(home)];
+  const credential = credentialFile(home);
+  const files = [...spillFiles, ...(credential ? [credential] : [])];
   if (deep) files.push(...listDeepFiles(home));
   const findings = [];
   const skipped = { large: 0, unreadable: 0, missing: 0 };
   let scannedFiles = 0;
   let scannedBytes = 0;
   for (const file of files) {
-    const isSpill = file.startsWith(spillDir(home));
+    const isCredential = file === credential;
+    const isSpill = !isCredential && spillRoots.some(root => file.startsWith(root + path.sep));
     const result = scanOne(home, file, limit, isSpill ? MAX_SPILL_BYTES : MAX_DEEP_BYTES);
     if (result.skipped) {
       if (result.skipped === 'too-large') skipped.large += 1;
@@ -144,7 +174,8 @@ export function scanSecretLeaks(opts = {}) {
     findings.push({
       rel: normRel(home, file),
       file,
-      scope: isSpill ? 'spill' : 'session',
+      scope: isCredential ? 'credential' : isSpill ? 'spill' : 'session',
+      ...(isCredential ? { protected: true, note: '凭据文件只读体检，清理不会搬移' } : {}),
       size: result.size,
       mtime: result.mtime,
       hits: result.hits,
@@ -169,7 +200,7 @@ export function scanSecretLeaks(opts = {}) {
       files: scannedFiles,
       bytes: scannedBytes,
       candidates: files.length,
-      spillFiles: listSpillFiles(home).length,
+      spillFiles: spillFiles.length,
       skipped,
       limit,
     },
@@ -215,7 +246,7 @@ export function cleanSecretSpill(opts = {}) {
   const home = path.resolve(opts.home || WORKBUDDY_HOME);
   const apply = Boolean(opts.apply);
   const report = scanSecretLeaks({ home, deep: false });
-  const candidates = report.findings;
+  const candidates = report.findings.filter(item => !item.protected);
   const bytes = candidates.reduce((sum, item) => sum + item.size, 0);
   if (!apply) {
     return {
@@ -273,6 +304,7 @@ export function cleanSecretSpill(opts = {}) {
     );
   }
   const after = scanSecretLeaks({ home, deep: false });
+  const afterOpen = after.findings.filter(item => !item.protected);
   return {
     apply: true,
     home,
@@ -282,8 +314,8 @@ export function cleanSecretSpill(opts = {}) {
     bytes: moved.reduce((sum, item) => sum + item.size, 0),
     quarantineDir,
     manifest: path.join(quarantineDir, 'manifest.json'),
-    remaining: after.totals.filesWithHits,
-    remainingHits: after.totals.hits,
+    remaining: afterOpen.length,
+    remainingHits: afterOpen.reduce((sum, item) => sum + item.hits, 0),
     hint: '快照已挪进隔离目录（原文件名与 sha256 记在 manifest.json），需要时可原样搬回。',
   };
 }

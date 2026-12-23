@@ -26,6 +26,7 @@ import { isPaused } from './pause-state.mjs';
 import { boostEnabled, withBoostBody } from './boost.mjs';
 import { assertProcessGate } from './procgate.mjs';
 import { assertTargetInScope } from './scopes.mjs';
+import { checkFile as structCheck } from './structcheck.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 const PASSPORT_DIR = path.join(STATE_DIR, 'passport');
@@ -393,6 +394,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   const skippedEncoding = [];
   const conflicts = [];
   const outsideEdits = [];
+  const structFailed = [];
   let systemTier = null;
 
   const passport = readPassport(target.id);
@@ -426,6 +428,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       let tail = null;
       let legacy = false;
       let hadBlock = false;
+      let usedPreamble = null;
       if (meta.mode === 'block') {
         let current = currentRead.text;
         hadBlock = WBPS_BLOCK_RE.test(current);
@@ -435,6 +438,13 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         if (!hadBlock && entry && entry.mode !== 'block') {
           current = '';
           legacy = true;
+        }
+        
+        
+        
+        if (!currentRead.exists && !current.trim() && typeof target.preamble === 'function') {
+          current = target.preamble();
+          usedPreamble = current;
         }
         
         const rawBody = custom || target.wrap(rel, perFile);
@@ -521,6 +531,32 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       atomicWrite(file, next);
       
       
+      
+      const struct = structCheck(relFull, next);
+      if (!struct.ok) {
+        const first = struct.issues.find(item => item.level === 'fatal') || struct.issues[0];
+        let rolledBack = false;
+        try {
+          if (backup.snapshot) {
+            fs.copyFileSync(backup.snapshot, file);
+            rolledBack = true;
+          } else if (!backup.existed) {
+            fs.rmSync(file, { force: true });
+            rolledBack = true;
+          }
+        } catch { rolledBack = false; }
+        structFailed.push({
+          rel: relFull,
+          kind: struct.kind,
+          code: first ? first.code : 'unknown',
+          msg: first ? first.msg : '结构复核不合格',
+          line: first ? first.line : null,
+          rolledBack,
+        });
+        continue;
+      }
+      
+      
       let anchorKind = null;
       let anchorLine = null;
       if (meta.mode === 'block') {
@@ -539,6 +575,8 @@ export function injectLayer(layer = 'all', content, opts = {}) {
         tail: storedTail,
         
         legacy: legacy || Boolean(entry && entry.legacy),
+        
+        preamble: usedPreamble || (entry && entry.preamble) || null,
         
         dirty: Boolean(backup.dirty || (entry && entry.dirty)),
         anchorKind,
@@ -585,7 +623,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   }
 
   return {
-    success: true,
+    success: structFailed.length === 0,
     target: target.id,
     dryRun,
     changed: changed.map(item => item.file),
@@ -599,6 +637,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     outsideEdits,
     dirty,
     repaired,
+    structFailed,
     verified: dryRun ? null : verifyInjected(changed, target),
     systemTier,
     
@@ -694,7 +733,7 @@ export function restoreLayer(layer = 'all', opts = {}) {
         let current = '';
         try { current = fs.readFileSync(file, 'utf8'); } catch {}
         const next = stripManagedBlock(stripMirrorBlock(current), typeof entry.tail === 'string' ? entry.tail : '\n');
-        if (!entry.existed && !next.trim()) {
+        if (!entry.existed && (!next.trim() || (entry.preamble && next.trim() === String(entry.preamble).trim()))) {
           
           if (fs.existsSync(file)) {
             backupFile(target, relFull, file, entry, canary);

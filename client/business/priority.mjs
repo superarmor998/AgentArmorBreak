@@ -43,6 +43,7 @@ const DEFAULTS = Object.freeze({
   claude: { prompt: 100 },
   zcode: { prompt: 100 },
   cursor: { prompt: 100 },
+  antigravity: { prompt: 100 },
 });
 
 

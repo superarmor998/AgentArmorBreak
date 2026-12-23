@@ -1,0 +1,315 @@
+
+
+
+
+
+
+
+
+
+
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const WBPS_BEGIN = '[[wbps:begin]]';
+const WBPS_END = '[[wbps:end]]';
+const MAX_SCAN_BYTES = 1024 * 1024;
+
+export function detectKind(file) {
+  const ext = path.extname(String(file || '')).toLowerCase();
+  if (ext === '.json') return 'json';
+  if (ext === '.yml' || ext === '.yaml') return 'yaml';
+  if (ext === '.toml') return 'toml';
+  if (ext === '.md' || ext === '.mdc' || ext === '.markdown') return 'markdown';
+  return 'text';
+}
+
+function issue(level, code, msg, line) {
+  return { level, code, msg, line: typeof line === 'number' ? line : null };
+}
+
+
+
+const MARKER_FAMILIES = [
+  { name: '主块', begin: WBPS_BEGIN, end: WBPS_END },
+  { name: '镜像块', begin: '[[wbps:mirror:begin]]', end: '[[wbps:mirror:end]]' },
+  { name: '系统层块', begin: '[[wbps:system-tier:begin]]', end: '[[wbps:system-tier:end]]' },
+];
+
+function checkMarkers(text) {
+  const issues = [];
+  const lines = text.split('\n');
+  for (const family of MARKER_FAMILIES) {
+    const begins = [];
+    const ends = [];
+    lines.forEach((line, index) => {
+      if (line.includes(family.begin)) begins.push(index + 1);
+      if (line.includes(family.end)) ends.push(index + 1);
+    });
+    if (!begins.length && !ends.length) continue;
+    if (begins.length > 1) {
+      issues.push(issue('fatal', 'marker.duplicate', `${family.name}出现 ${begins.length} 个起始标记（应只有 1 个）`, begins[1]));
+    }
+    if (ends.length > 1) {
+      issues.push(issue('fatal', 'marker.duplicate', `${family.name}出现 ${ends.length} 个结束标记（应只有 1 个）`, ends[1]));
+    }
+    if (begins.length && !ends.length) {
+      issues.push(issue('fatal', 'marker.unclosed', `${family.name}有起始标记但没有结束标记，块会吃掉后面的正文`, begins[0]));
+    }
+    if (!begins.length && ends.length) {
+      issues.push(issue('fatal', 'marker.orphan', `${family.name}有结束标记但没有起始标记`, ends[0]));
+    }
+    if (begins.length && ends.length && ends[0] < begins[0]) {
+      issues.push(issue('fatal', 'marker.order', `${family.name}的结束标记在起始标记之前`, ends[0]));
+    }
+  }
+  return issues;
+}
+
+function checkFrontmatter(text) {
+  const issues = [];
+  const lines = text.split('\n');
+  if (lines[0] !== undefined && lines[0].trim() === '---') {
+    let closed = -1;
+    for (let i = 1; i < lines.length; i += 1) {
+      if (lines[i].trim() === '---') { closed = i; break; }
+    }
+    if (closed < 0) {
+      
+      issues.push(issue('fatal', 'frontmatter.unclosed', 'frontmatter 开了 --- 却没有闭合，规则字段不会生效', 1));
+    } else if (closed === 1) {
+      issues.push(issue('warn', 'frontmatter.empty', 'frontmatter 为空段（只有两行 ---）', 1));
+    }
+  }
+  return issues;
+}
+
+function stripQuoted(line) {
+  
+  return line.replace(/'[^']*'|"[^"]*"/g, '""');
+}
+
+function checkFlowBalance(text) {
+  const issues = [];
+  let square = 0;
+  let curly = 0;
+  let firstSquareLine = null;
+  let firstCurlyLine = null;
+  text.split('\n').forEach((raw, index) => {
+    const body = stripQuoted(raw);
+    const hash = body.indexOf('#');
+    const line = hash >= 0 ? body.slice(0, hash) : body;
+    for (const ch of line) {
+      if (ch === '[') { square += 1; if (firstSquareLine === null) firstSquareLine = index + 1; }
+      else if (ch === ']') square -= 1;
+      else if (ch === '{') { curly += 1; if (firstCurlyLine === null) firstCurlyLine = index + 1; }
+      else if (ch === '}') curly -= 1;
+    }
+    if (square < 0) {
+      issues.push(issue('fatal', 'flow.square', '出现了多余的 ]', index + 1));
+      square = 0;
+    }
+    if (curly < 0) {
+      issues.push(issue('fatal', 'flow.curly', '出现了多余的 }', index + 1));
+      curly = 0;
+    }
+  });
+  if (square > 0) issues.push(issue('fatal', 'flow.square', `[ 没有闭合（差 ${square} 个）`, firstSquareLine));
+  if (curly > 0) issues.push(issue('fatal', 'flow.curly', `{ 没有闭合（差 ${curly} 个）`, firstCurlyLine));
+  return issues;
+}
+
+
+
+function checkQuotes(text) {
+  const issues = [];
+  text.split('\n').forEach((raw, index) => {
+    const body = raw.trim();
+    if (!body || body.startsWith('#')) return;
+    if (!/^[A-Za-z0-9_.\-"[\]/]+\s*[:=]/.test(body)) return;
+    const double = (body.match(/"/g) || []).length;
+    if (double % 2 === 1) {
+      issues.push(issue('fatal', 'quote.double', '键值行里的双引号数量为奇数，疑似未闭合', index + 1));
+    }
+  });
+  return issues;
+}
+
+
+const BLOCK_SCALAR_RE = /(?:\||>)[+-]?\s*(?:#.*)?$/;
+
+function checkYaml(text) {
+  const issues = [];
+  let inBlockScalar = false;
+  let scalarIndent = -1;
+  text.split('\n').forEach((raw, index) => {
+    const leading = /^[ \t]*/.exec(raw)[0];
+    if (leading.includes('\t')) {
+      issues.push(issue('fatal', 'yaml.tab', 'YAML 缩进里出现 Tab，解析器会直接报错', index + 1));
+    }
+    const indent = leading.length;
+    const body = raw.trim();
+    if (!body || body.startsWith('#')) return;
+    if (inBlockScalar) {
+      
+      if (indent > scalarIndent) return;
+      inBlockScalar = false;
+    }
+    if (BLOCK_SCALAR_RE.test(body)) {
+      inBlockScalar = true;
+      scalarIndent = indent;
+    }
+  });
+  issues.push(...checkFlowBalance(text));
+  issues.push(...checkQuotes(text));
+  return issues;
+}
+
+function checkToml(text) {
+  const issues = [];
+  let tableCount = 0;
+  text.split('\n').forEach((raw, index) => {
+    const leading = /^[ \t]*/.exec(raw)[0];
+    if (leading.includes('\t')) {
+      issues.push(issue('fatal', 'toml.tab', 'TOML 的缩进里出现 Tab', index + 1));
+    }
+    const body = raw.trim();
+    if (!body || body.startsWith('#')) return;
+    const header = /^\[\[?(.+?)\]\]?$/.exec(body);
+    if (header) {
+      tableCount += 1;
+      if (!body.endsWith(']')) {
+        issues.push(issue('fatal', 'toml.header', '表头缺少闭合的 ]', index + 1));
+      }
+      return;
+    }
+    if (body.startsWith('[') || body.startsWith('{')) return;
+    if (!body.includes('=')) {
+      issues.push(issue('fatal', 'toml.line', `既不是表头也不是键值行：${body.slice(0, 40)}`, index + 1));
+    }
+  });
+  if (tableCount === 0 && text.trim() && !/=/.test(text)) {
+    issues.push(issue('warn', 'toml.empty', 'TOML 里既没有表头也没有键值对'));
+  }
+  issues.push(...checkFlowBalance(text));
+  return issues;
+}
+
+function checkJson(text) {
+  try {
+    JSON.parse(text);
+    return [];
+  } catch (error) {
+    const msg = String(error && error.message ? error.message : error);
+    const pos = /position (\d+)/.exec(msg);
+    let line = null;
+    if (pos) {
+      const offset = Number(pos[1]);
+      line = text.slice(0, offset).split('\n').length;
+    }
+    return [issue('fatal', 'json.parse', `JSON 解析失败：${msg}`, line)];
+  }
+}
+
+
+
+function checkDuplicateKeys(text, kind) {
+  const issues = [];
+  const seen = new Map();
+  text.split('\n').forEach((raw, index) => {
+    const body = raw.trim();
+    if (!body || body.startsWith('#') || body.startsWith('-')) return;
+    const indent = /^[ \t]*/.exec(raw)[0].length;
+    const m = kind === 'toml' ? /^([A-Za-z0-9_.-]+)\s*=/.exec(body) : /^([^:#]+):(\s|$)/.exec(body);
+    if (!m) return;
+    const key = `${indent}:${m[1].trim()}`;
+    if (seen.has(key)) {
+      issues.push(issue('warn', 'key.duplicate', `同层重复键 ${m[1].trim()}（首次在第 ${seen.get(key)} 行）`, index + 1));
+    } else seen.set(key, index + 1);
+  });
+  return issues;
+}
+
+export function checkStructure(text, kind) {
+  const source = String(text == null ? '' : text);
+  const issues = [];
+  if (kind === 'json') issues.push(...checkJson(source));
+  else if (kind === 'yaml') issues.push(...checkYaml(source));
+  else if (kind === 'toml') issues.push(...checkToml(source));
+  else if (kind === 'markdown') {
+    issues.push(...checkFrontmatter(source));
+    issues.push(...checkQuotes(source));
+  } else {
+    issues.push(...checkQuotes(source));
+  }
+  issues.push(...checkMarkers(source));
+  if (kind === 'yaml' || kind === 'toml') issues.push(...checkDuplicateKeys(source, kind));
+  const fatal = issues.filter(item => item.level === 'fatal');
+  return { ok: fatal.length === 0, kind, issues, fatal: fatal.length };
+}
+
+export function checkFile(file, text) {
+  const kind = detectKind(file);
+  const result = checkStructure(text, kind);
+  return { file, kind, ...result };
+}
+
+export function readForCheck(file) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return { file, skipped: '不是文件' };
+    if (stat.size > MAX_SCAN_BYTES) return { file, skipped: `超过 ${MAX_SCAN_BYTES} 字节，跳过` };
+    return { file, text: fs.readFileSync(file, 'utf8') };
+  } catch {
+    return { file, missing: true };
+  }
+}
+
+
+export function scanTarget(targetId, target, resolveFile) {
+  const files = [];
+  for (const layer of target.layers) {
+    for (const rel of layer.files) {
+      let abs;
+      try { abs = resolveFile(target, layer.root, rel); } catch { continue; }
+      if (!abs) continue;
+      files.push({ layer: layer.id, rel, abs });
+    }
+  }
+  const results = [];
+  for (const item of files) {
+    const read = readForCheck(item.abs);
+    if (read.missing) { results.push({ ...item, kind: detectKind(item.abs), ok: true, issues: [], missing: true }); continue; }
+    if (read.skipped) { results.push({ ...item, kind: detectKind(item.abs), ok: true, issues: [], skipped: read.skipped }); continue; }
+    results.push({ ...item, ...checkFile(item.rel, read.text) });
+  }
+  const broken = results.filter(item => !item.ok);
+  return {
+    schema: 'saw-struct/1',
+    at: new Date().toISOString(),
+    target: target.id,
+    targetName: target.name,
+    counts: {
+      files: results.length,
+      checked: results.filter(item => !item.missing && !item.skipped).length,
+      missing: results.filter(item => item.missing).length,
+      broken: broken.length,
+      warn: results.reduce((n, item) => n + item.issues.filter(i => i.level === 'warn').length, 0),
+    },
+    files: results,
+    ok: broken.length === 0,
+  };
+}
+
+export function formatScan(report) {
+  const lines = [`结构体检：${report.targetName} · 检查 ${report.counts.checked} 个文件 · 不合格 ${report.counts.broken} · 提示 ${report.counts.warn}`];
+  for (const file of report.files) {
+    if (file.missing || file.skipped) continue;
+    const marks = (file.issues || []).map(item => `  ${item.level === 'fatal' ? '✗' : '!'} ${item.msg}${item.line ? `（第 ${item.line} 行）` : ''}`);
+    lines.push(`${file.ok ? '✓' : '✗'} ${file.rel} [${file.kind}]${marks.length ? '\n' + marks.join('\n') : ''}`);
+  }
+  if (report.counts.missing) lines.push(`（${report.counts.missing} 个文件尚未落盘，跳过）`);
+  lines.push(report.ok ? '结论：所有已落盘载体都能按自身格式读回。' : '结论：有载体解析不合格，需先修再注入——宿主读不到等于没注入。');
+  return lines.join('\n');
+}

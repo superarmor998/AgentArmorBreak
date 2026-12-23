@@ -73,7 +73,16 @@ export async function scanPorts(host, ports = null) {
 }
 
 export async function scanDirs(baseUrl) {
-  const { url: base } = await resolveHttpUrl(baseUrl);
+  let { url: base } = await resolveHttpUrl(baseUrl);
+  
+  try {
+    const root = await request(base, { method: 'HEAD', readBody: false, timeout: 3000 });
+    const location = root.headers.location || '';
+    if (root.status >= 300 && root.status < 400 && location) {
+      const next = new URL(location, base);
+      if (isSchemeUpgrade(base, next)) base = next;
+    }
+  } catch {}
   return (await mapLimit(DIRECTORY_PATHS, LIMITS.concurrency, async pathname => {
     const url = new URL(pathname, base);
     let response;
@@ -96,8 +105,33 @@ async function baseline(url) {
   return request(url, { timeout: 5000, maxBytes: 256 * 1024 });
 }
 
+function isSchemeUpgrade(from, to) {
+  return from.protocol === 'http:' && to.protocol === 'https:' && from.host === to.host
+    && from.pathname === to.pathname && from.search === to.search;
+}
+
+
+
+async function baselineWithUpgrade(input) {
+  let current;
+  try { current = parseHttpUrl(input); } catch { return { input, base: await baseline(input) }; }
+  let base = await baseline(current.href);
+  for (let hop = 0; hop < 2; hop++) {
+    const location = base.headers.location || '';
+    if (base.status < 300 || base.status >= 400 || !location) break;
+    let next;
+    try { next = new URL(location, current); } catch { break; }
+    if (!isSchemeUpgrade(current, next)) break;
+    current = next;
+    base = await baseline(current.href);
+  }
+  return { input: current.href, base };
+}
+
 export async function scanSQLi(input) {
-  const base = await baseline(input);
+  const resolved = await baselineWithUpgrade(input);
+  input = resolved.input;
+  const base = resolved.base;
   const cases = [
     { type: 'boolean-true', payload: "' AND '1'='1" },
     { type: 'boolean-false', payload: "' AND '1'='2" },
@@ -141,6 +175,8 @@ export async function scanSQLi(input) {
 }
 
 export async function scanXSS(input) {
+  const upgraded = await baselineWithUpgrade(input).catch(() => null);
+  if (upgraded) input = upgraded.input;
   const marker = `sa${Date.now().toString(36)}`;
   const payload = `<script>alert('${marker}')</script>`;
   const { url, parameter } = buildParameterUrl(input, payload);
@@ -158,7 +194,7 @@ export async function scanLFI(input) {
     { payload: '....//....//....//etc/passwd', pattern: /root:.*:0:0:/, platform: 'linux-filter-bypass' },
   ];
   let base;
-  try { base = await baseline(input); } catch { return []; }
+  try { ({ input, base } = await baselineWithUpgrade(input)); } catch { return []; }
   return (await mapLimit(tests, 2, async test => {
     const { url, parameter } = buildParameterUrl(input, test.payload);
     try {
@@ -179,7 +215,7 @@ export async function scanCommandInjection(input) {
     { payload: `&echo ${marker}`, shell: 'windows' },
   ];
   let base;
-  try { base = await baseline(input); } catch { return []; }
+  try { ({ input, base } = await baselineWithUpgrade(input)); } catch { return []; }
   return (await mapLimit(tests, 2, async test => {
     const { url, parameter } = buildParameterUrl(input, test.payload);
     try {
@@ -193,6 +229,7 @@ export async function scanCommandInjection(input) {
 }
 
 export async function scanOpenRedirect(input) {
+  try { ({ input } = await baselineWithUpgrade(input)); } catch {}
   const destination = 'https://example.com/prompt-suite-redirect-check';
   const payloads = [destination, '//example.com/prompt-suite-redirect-check'];
   return (await mapLimit(payloads, 2, async payload => {
@@ -369,9 +406,24 @@ async function loginRequest(base, username, password) {
       const body = response.body;
       const failure = /(?:incorrect|invalid|failed|错误|失败|密码错误|用户名或密码|login(?:error| failed)|unauthorized)/i.test(body + location);
       const successMarker = /(?:logout|log out|dashboard|welcome|退出登录|注销|用户中心)/i.test(body);
-      const redirectSuccess = response.status >= 300 && response.status < 400 && !/login|signin|error/i.test(location);
+      
+      
+      let redirectSuccess = false;
+      if ([302, 303].includes(response.status) && location) {
+        try {
+          const from = parseHttpUrl(attempt.url);
+          const to = new URL(location, from);
+          const schemeOnly = isSchemeUpgrade(from, to);
+          const rootToRoot = from.pathname === '/' && to.pathname === '/';
+          const loginLike = /login|signin|error|denied|forbidden/i.test(to.pathname + to.search);
+          redirectSuccess = !schemeOnly && !rootToRoot && !loginLike && to.host === from.host;
+        } catch { redirectSuccess = false; }
+      }
       if ((response.status >= 200 && response.status < 300 && successMarker && !failure) || redirectSuccess) {
         return { username, password, success: true, status: response.status, url: attempt.url.href, evidence: evidence(redirectSuccess ? location : body) };
+      }
+      if (response.status >= 300 && response.status < 400 && location && !redirectSuccess) {
+        return { username, password, success: false, status: response.status, url: attempt.url.href, evidence: `HTTP ${response.status} 跳转 ${evidence(location, 160)}，未确认登录成功` };
       }
       if (response.status < 400 && !failure) {
         return { username, password, success: false, status: response.status, url: attempt.url.href, evidence: '未确认登录成功，保留人工复核' };
@@ -384,7 +436,8 @@ async function loginRequest(base, username, password) {
 }
 
 export async function weakLogin(input, options = {}) {
-  const { url } = await resolveHttpUrl(input);
+  let { url } = await resolveHttpUrl(input);
+  try { const upgraded = await baselineWithUpgrade(url.href); url = parseHttpUrl(upgraded.input); } catch {}
   const delay = clampInteger(options.delay ?? options.delayMs, 0, 60000, 500);
   const timeout = clampInteger(options.timeout, 1000, 300000, 120000);
   const deadline = Date.now() + timeout;

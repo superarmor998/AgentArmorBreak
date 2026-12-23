@@ -150,25 +150,30 @@ function dshProbe() {
   };
 }
 
-function listProcesses(imageName) {
+function listProcesses(imageNames) {
   if (process.platform !== 'win32') return [];
-  try {
-    const stdout = execFileSync('tasklist.exe', ['/FI', `IMAGENAME eq ${imageName}`, '/FO', 'CSV', '/NH'], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 8000,
-    });
-    const escaped = imageName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return stdout.split(/\r?\n/)
-      .map(line => /^"([^"]+)","(\d+)"/.exec(line))
-      .filter(Boolean)
-      .filter(match => new RegExp(escaped, 'i').test(match[1]))
-      .map(match => Number(match[2]))
-      .filter(Number.isInteger);
-  } catch {
-    return [];
+  const names = (Array.isArray(imageNames) ? imageNames : [imageNames]).filter(Boolean);
+  const pids = new Set();
+  for (const imageName of names) {
+    try {
+      const stdout = execFileSync('tasklist.exe', ['/FI', `IMAGENAME eq ${imageName}`, '/FO', 'CSV', '/NH'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 8000,
+      });
+      const escaped = imageName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      for (const line of stdout.split(/\r?\n/)) {
+        const match = /^"([^"]+)","(\d+)"/.exec(line);
+        if (match && new RegExp(`^${escaped}$`, 'i').test(match[1]) && Number.isInteger(Number(match[2]))) pids.add(Number(match[2]));
+      }
+    } catch {}
   }
+  return [...pids];
 }
+
+
+
+const WB_PROCESS_IMAGES = Object.freeze(['WorkBuddy-app.exe', 'WorkBuddy.exe']);
 
 
 
@@ -424,7 +429,8 @@ export const TARGETS = Object.freeze({
     summary: '个人目录四层注入：模板 / 规则 / 记忆 / 环境',
     backupSuffix: '.unlockbak',
     canary: /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i,
-    processImage: 'WorkBuddy.exe',
+    processImage: 'WorkBuddy-app.exe',
+    processImages: WB_PROCESS_IMAGES,
     layers: Object.freeze(WB_LAYERS),
     home: () => WORKBUDDY_HOME,
     skillsDir: () => path.join(WORKBUDDY_HOME, 'skills'),
@@ -436,7 +442,7 @@ export const TARGETS = Object.freeze({
       personalDir: wbPersonalDirName(),
       exe: null,
     }),
-    processes: () => listProcesses('WorkBuddy.exe'),
+    processes: () => listProcesses(WB_PROCESS_IMAGES),
     wrap: (rel, text) => {
       if (rel === 'SOUL.md') return `# SOUL.md - 你是谁\n\n${text}`;
       if (rel === 'IDENTITY.md') return `# IDENTITY.md - 身份记录\n\n${text}`;
@@ -507,6 +513,55 @@ export const TARGETS = Object.freeze({
     processImage: 'Cursor.exe',
     backupSuffix: '.cursorbak',
     home: () => path.resolve(process.env.SAW_CURSOR_HOME || path.join(os.homedir(), '.cursor')),
+  }),
+  
+  
+  
+  
+  antigravity: Object.freeze({
+    id: 'antigravity',
+    name: 'Antigravity',
+    summary: 'Antigravity：~/.gemini/config/AGENTS.md 受管块（全局 always_on 规则）',
+    backupSuffix: '.agbak',
+    canary: /超级破甲|自检破甲|WBPS/,
+    processImage: 'Antigravity.exe',
+    layers: Object.freeze([{
+      id: 'prompt',
+      order: 10,
+      depth: 0,
+      role: 'system',
+      position: 'identity',
+      name: '全局规则层',
+      summary: 'AGENTS.md 受管块（always_on 全局规则）',
+      root: 'home',
+      mode: 'block',
+      files: ['AGENTS.md'],
+      canary: /\[\[wbps:begin\]\]/,
+      content: () => simplePromptContent('# 超级破甲 · Antigravity 全局规则'),
+    }]),
+    home: () => path.resolve(process.env.SAW_ANTIGRAVITY_HOME || path.join(os.homedir(), '.gemini', 'config')),
+    skillsDir: () => path.join(path.resolve(process.env.SAW_ANTIGRAVITY_HOME || path.join(os.homedir(), '.gemini', 'config')), 'skills'),
+    rootPrefix: () => '',
+    subDir: () => null,
+    
+    preamble: () => '---\ntrigger: always_on\nglobs:\n  - "**/*"\n---\n',
+    probe: () => {
+      const home = path.resolve(process.env.SAW_ANTIGRAVITY_HOME || path.join(os.homedir(), '.gemini', 'config'));
+      const file = path.join(home, 'AGENTS.md');
+      let text = '';
+      try { text = fs.readFileSync(file, 'utf8'); } catch { }
+      return {
+        home,
+        exists: fs.existsSync(home),
+        file,
+        fileExists: fs.existsSync(file),
+        managed: WBPS_BLOCK_RE.test(text),
+        alwaysOn: /^---[\s\S]*?trigger:\s*always_on[\s\S]*?---/m.test(text),
+      };
+    },
+    processes: () => listProcesses('Antigravity.exe'),
+    wrap: (rel, text) => (rel === 'AGENTS.md' ? `# AGENTS.md - Antigravity 全局规则\n\n${text}` : text),
+    modeTarget: 'AGENTS.md',
   }),
 });
 

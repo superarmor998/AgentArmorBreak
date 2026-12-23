@@ -17,8 +17,9 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
-import { injectLayer, restoreLayer } from './business/injector.mjs';
-import { targetById } from './business/targets.mjs';
+import { injectLayer, resolveTargetFile, restoreLayer } from './business/injector.mjs';
+import { targetById, TARGET_IDS } from './business/targets.mjs';
+import { formatScan as formatStructScan, scanTarget as scanStructTarget } from './business/structcheck.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
 import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
@@ -1241,6 +1242,33 @@ if (isEntry) {
       process.exit(0);
     } catch (err) {
       console.error(`锚点重钉失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--struct-check')) {
+    
+    const ti = argv.indexOf('--target');
+    const targetArg = ti >= 0 ? String(argv[ti + 1] || 'all') : 'all';
+    try {
+      const ids = targetArg === 'all' ? [...TARGET_IDS] : [targetById(targetArg).id];
+      const reports = ids.map(id => scanStructTarget(id, targetById(id), (t, root, rel) => resolveTargetFile(t, root, rel)));
+      const merged = {
+        schema: 'saw-struct/1',
+        at: new Date().toISOString(),
+        ok: reports.every(item => item.ok),
+        counts: reports.reduce((acc, item) => ({
+          files: acc.files + item.counts.files,
+          checked: acc.checked + item.counts.checked,
+          missing: acc.missing + item.counts.missing,
+          broken: acc.broken + item.counts.broken,
+          warn: acc.warn + item.counts.warn,
+        }), { files: 0, checked: 0, missing: 0, broken: 0, warn: 0 }),
+        targets: reports,
+      };
+      if (argv.includes('--json')) console.log(JSON.stringify(merged, null, 2));
+      else console.log(reports.map(formatStructScan).join('\n\n'));
+      process.exit(merged.ok ? 0 : 1);
+    } catch (err) {
+      console.error(`结构体检失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv.includes('--idempotent')) {
