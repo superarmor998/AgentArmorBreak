@@ -48,12 +48,21 @@
     if (node) node.textContent = text;
   }
 
+  
+  function renderWorkspace() {
+    const current = (state.targets || []).find(item => item.id === state.target);
+    const homes = state.info?.targetHomes || {};
+    const pathText = current?.home || homes[state.target]
+      || (state.target === 'wb' ? state.info?.workBuddyHome : null) || '—';
+    setText('wb-path', pathText);
+  }
+
   async function loadInfo() {
     const info = await api('/system/info');
     state.info = info;
     setText('version', `v${info.version}`);
     setText('build-id', info.build || '—');
-    setText('wb-path', info.workBuddyHome || '—');
+    renderWorkspace();
     const conn = $('conn');
     conn.textContent = '已连接';
     $('led').dataset.state = 'ok';
@@ -360,6 +369,61 @@
     }
   }
 
+  async function maintSkillsStatus() {
+    setBusy($('maint-skills-status'), true);
+    try {
+      const st = await api(`/skills?target=${encodeURIComponent(state.target)}`);
+      const cat = await api('/skills?view=catalog');
+      const lines = [
+        `技能库：内置 ${cat.count} 个，目标 ${st.target}（${st.dir}）`,
+        `已装 ${st.counts.installed}，已改 ${st.counts.modified}，缺失 ${st.counts.missing}，其他目录 ${st.otherDirs}`,
+        `清单：${st.manifest ? (st.manifestSource || '存在') : '无'}。${st.hint}`,
+      ];
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-skills-status'), false);
+    }
+  }
+
+  async function maintSkillsInstall() {
+    setBusy($('maint-skills-install'), true);
+    try {
+      const plan = await post('/skills', { target: state.target, action: 'install' });
+      const ok = await confirmDialog({
+        title: '安装内置技能库？',
+        message: `目标 ${state.target}：新装 ${plan.wouldInstall} 个，替换 ${plan.wouldReplace} 个，已一致 ${plan.unchanged} 个，冲突 ${plan.conflicts.length} 个（默认不覆盖）。\n写入目录：${plan.dir}`,
+        confirmText: '写入',
+      });
+      if (!ok) return;
+      const done = await post('/skills', { target: state.target, action: 'install', apply: true });
+      maintOut(`技能库已写入：新装 ${done.installed.length}，替换 ${done.replaced.length}，一致 ${done.unchangedNames.length}，冲突 ${done.conflicts.length}。\n${done.dir}`);
+    } finally {
+      setBusy($('maint-skills-install'), false);
+    }
+  }
+
+  async function maintSkillsUninstall() {
+    setBusy($('maint-skills-uninstall'), true);
+    try {
+      const plan = await post('/skills', { target: state.target, action: 'uninstall' });
+      if (!plan.planned.length) {
+        maintOut(`没有可移出的技能（清单登记 ${plan.recorded} 个）。`);
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '移出技能库？',
+        message: `将从 ${plan.dir} 移出 ${plan.planned.length} 个已登记技能到状态目录备份；未登记目录不动。`,
+        confirmText: '移出',
+        danger: true,
+      });
+      if (!ok) return;
+      const done = await post('/skills', { target: state.target, action: 'uninstall', apply: true });
+      maintOut(`已移出 ${done.removed.length} 个技能，备份在状态目录 backups/skills。`);
+    } finally {
+      setBusy($('maint-skills-uninstall'), false);
+    }
+  }
+
   async function maintResidue() {
     setBusy($('maint-residue'), true);
     try {
@@ -389,7 +453,7 @@
   async function maintSecretScan() {
     setBusy($('maint-secret-scan'), true);
     try {
-      const report = await api('/secret/scan');
+      const report = await api(`/secret/scan?target=${encodeURIComponent(state.target)}`);
       const scanned = report.scanned || {};
       const totals = report.totals || {};
       const mode = report.deep ? '深扫（含个人层会话文件）' : '快照层';
@@ -412,7 +476,7 @@
   async function maintSecretClean() {
     setBusy($('maint-secret-clean'), true);
     try {
-      const plan = await post('/secret/clean', { apply: false });
+      const plan = await post('/secret/clean', { apply: false, target: state.target });
       if (!plan.count) {
         maintOut('没有需要隔离的快照。');
         return;
@@ -423,7 +487,7 @@
         confirmText: '隔离',
       });
       if (!ok) return;
-      const done = await post('/secret/clean', { apply: true });
+      const done = await post('/secret/clean', { apply: true, target: state.target });
       maintOut(`已隔离 ${done.count} 个快照${done.failed?.length ? `，${done.failed.length} 个失败` : ''}`
         + `${done.quarantineDir ? ` → ${done.quarantineDir}` : ''}；剩余命中 ${done.remaining ?? 0} 个文件。`);
       await loadStatus();
@@ -970,7 +1034,7 @@
   async function maintAudit() {
     setBusy($('maint-audit'), true);
     try {
-      const answer = await promptDialog({ title: '统一审计', message: '第一项来源 all/config/pack/transaction/acceptance，可追加 failed 或 ok，以及 pack=包名 / target=目标名 按包与目标筛选。', placeholder: 'all' });
+      const answer = await promptDialog({ title: '统一审计', message: '第一项来源 all/config/pack/transaction/acceptance/snapshot，可追加 failed 或 ok，以及 pack=包名 / target=目标名 / since=24h 按包、目标与时间窗口筛选。', placeholder: 'all' });
       if (answer === null) return;
       const parts = String(answer || 'all').split(',').map(item => item.trim()).filter(Boolean);
       let source = 'all';
@@ -978,17 +1042,20 @@
       let ok = 'all';
       let pack = '';
       let target = '';
+      let since = '';
       for (const part of parts) {
         const lower = part.toLowerCase();
         if (lower === 'ok' || lower === 'failed') ok = lower;
         else if (lower.startsWith('pack=')) pack = part.slice(5).trim();
         else if (lower.startsWith('target=')) target = part.slice(7).trim();
+        else if (lower.startsWith('since=')) since = part.slice(6).trim();
         else if (!sourceSet) { source = lower; sourceSet = true; }
-        else { maintOut('无法识别的筛选条件：' + part + '（支持来源、ok/failed、pack=、target=）。'); return; }
+        else { maintOut('无法识别的筛选条件：' + part + '（支持来源、ok/failed、pack=、target=、since=）。'); return; }
       }
       const payload = { action: 'view', source, ok, limit: 30 };
       if (pack) payload.pack = pack;
       if (target) payload.target = target;
+      if (since) payload.since = since;
       const result = await post('/audit', payload);
       const recovery = result.recoveryPoints || {};
       const lines = [`统一审计：${result.count} 条，未解决事务 ${result.unresolved} 项，恢复点 ${recovery.intact || 0}/${recovery.count || 0} 完整${recovery.broken ? `（${recovery.broken} 个损坏）` : ''}${result.truncated ? '（已截断）' : ''}`];
@@ -1299,6 +1366,33 @@
     }
   }
 
+  async function maintDiff() {
+    setBusy($('maint-diff'), true);
+    try {
+      const preview = await api(`/injection/diff?target=${encodeURIComponent(state.target)}`);
+      const counts = preview.counts || {};
+      const lines = [`变更预览（${preview.targetName}）：${counts.changed || 0} 个文件 · +${counts.added || 0} / -${counts.removed || 0}${counts.conflicts ? ` · ${counts.conflicts} 处冲突` : ''}`];
+      for (const file of preview.files || []) {
+        lines.push('', `=== ${file.rel} (+${file.added} / -${file.removed})${file.truncated ? ' [已截断]' : ''}`);
+        for (const hunk of file.hunks || []) {
+          lines.push(hunk.header);
+          for (const line of hunk.lines || []) lines.push(`${line.type === ' ' ? ' ' : line.type}${line.text}`);
+        }
+      }
+      for (const item of preview.encoding || []) lines.push('', `[跳过] ${item.rel}：${item.reason}`);
+      for (const item of preview.conflicts || []) lines.push('', `[冲突] ${item.rel}：${item.kind}`);
+      lines.push('', preview.hint || '');
+      if (preview.effect?.note) lines.push(preview.effect.note);
+      maintOut(lines.join('\n'));
+      if (counts.conflicts) toast(`变更预览发现 ${counts.conflicts} 处冲突`, true);
+      else toast(counts.changed ? `预览：将改动 ${counts.changed} 个文件` : '现场已是目标状态，无需改动');
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-diff'), false);
+    }
+  }
+
   async function maintCoverage() {
     setBusy($('maint-coverage'), true);
     try {
@@ -1481,6 +1575,7 @@
       chip.dataset.tone = st.tone;
     }
     setText('console-target-path', current?.home || '—');
+    renderWorkspace();
 
     const tabs = $('console-targets');
     if (tabs) {
@@ -1523,6 +1618,8 @@
     try {
       await loadStatus();
       await loadInjectTargets();
+      await loadArmor();
+      await scanArmor(true);
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
@@ -1541,6 +1638,7 @@
     renderInjectTargets();
     renderNavCards();
     
+    renderWorkspace();
     if (state.target !== before) await loadStatus();
   }
 
@@ -1763,9 +1861,9 @@
 
   async function loadArmor() {
     const [quarantine, archives, history] = await Promise.allSettled([
-      api('/armor/quarantine/list'),
-      api('/archive/list'),
-      api('/verify/history'),
+      api(`/armor/quarantine/list?target=${encodeURIComponent(state.target)}`),
+      api(`/archive/list?target=${encodeURIComponent(state.target)}`),
+      api(`/verify/history?target=${encodeURIComponent(state.target)}`),
     ]);
 
     if (quarantine.status === 'fulfilled') {
@@ -1886,7 +1984,7 @@
 
   async function showDiff(kind) {
     try {
-      const result = await api(`/archive/diff?kind=${encodeURIComponent(kind)}`);
+      const result = await api(`/archive/diff?kind=${encodeURIComponent(kind)}&target=${encodeURIComponent(state.target)}`);
       const box = $('diff-out');
       box.hidden = false;
       if (result.error) {
@@ -2174,6 +2272,8 @@
       }
       await loadStatus();
       await loadInjectTargets();
+      await loadArmor();
+      await scanArmor(true);
       await loadEvents();
     } catch (error) {
       toast(error.message, true);
@@ -2431,6 +2531,10 @@
       ['maint-boost-off', () => maintBoost(false)],
       ['maint-mirror', maintMirror],
       ['maint-scope', maintScope],
+      ['maint-skills-status', maintSkillsStatus],
+      ['maint-skills-install', maintSkillsInstall],
+      ['maint-skills-uninstall', maintSkillsUninstall],
+      ['maint-diff', maintDiff],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],
@@ -2516,7 +2620,7 @@
       });
       if (!ok) return;
       try {
-        const result = await post('/armor/quarantine', { dirs: [dir] });
+        const result = await post('/armor/quarantine', { dirs: [dir], target: state.target });
         const list = result.results || [];
         const done = list.filter(item => item.success).length;
         toast(`已隔离 ${done} 项${list.length - done ? `，${list.length - done} 项失败` : ''}`, done === 0);
@@ -2529,7 +2633,7 @@
 
     $('archive-create').onclick = async () => {
       try {
-        const result = await post('/archive/create', { label: 'manual' });
+        const result = await post('/archive/create', { label: 'manual', target: state.target });
         toast(`已存档 ${result.count} 个文件`);
         await loadArmor();
       } catch (error) {

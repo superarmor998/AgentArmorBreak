@@ -6,9 +6,9 @@ import { configHistory } from './configbundle.mjs';
 import { packHistory, packTransactions } from './packs.mjs';
 import { acceptanceHistory } from './acceptance.mjs';
 import { TARGET_IDS } from './targets.mjs';
-import { listSnapshots } from './snapshots.mjs';
+import { listSnapshots, verifyHistory as snapshotVerifyHistory } from './snapshots.mjs';
 
-const SOURCES = ['config', 'pack', 'transaction', 'acceptance'];
+const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot'];
 
 function normalizedSource(value) {
   const source = String(value || 'all').toLowerCase();
@@ -44,6 +44,23 @@ function normalizedTarget(value) {
 }
 
 
+
+function normalizedSince(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw === 'all') return null;
+  const rel = /^(\d+)([mhd])$/i.exec(raw);
+  if (rel) {
+    const unit = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 }[rel[2].toLowerCase()];
+    const ms = Number(rel[1]) * unit;
+    if (!Number.isFinite(ms) || ms <= 0) throw new Error('审计窗口需为正数，例如 30m / 12h / 7d');
+    return new Date(Date.now() - ms);
+  }
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) throw new Error('审计窗口只接受 30m / 12h / 7d 或 ISO 时间');
+  return at;
+}
+
+
 function recoveryPointSummary() {
   const snaps = listSnapshots();
   const broken = snaps.snapshots.filter(item => !item.intact).length;
@@ -68,7 +85,9 @@ function event(source, item) {
     sha256: item.sha256 || null,
     summary: source === 'config'
       ? `应用 ${item.appliedCount || 0} 段，${item.diffCount || 0} 处变更，${item.failedCount || 0} 段失败`
-      : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
+      : source === 'snapshot'
+        ? `校验 ${item.checked || 0} 个快照，${item.broken || 0} 个损坏${item.mode === 'one' ? '（单点）' : ''}`
+        : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
     unresolved: source === 'transaction' && item.ok === false && Array.isArray(item.failed) && item.failed.length > 0,
   };
 }
@@ -92,11 +111,17 @@ export function auditView(opts = {}) {
   if (source === 'all' || source === 'acceptance') {
     for (const item of acceptanceHistory(200).items) entries.push(event('acceptance', item));
   }
+  if (source === 'all' || source === 'snapshot') {
+    
+    for (const item of snapshotVerifyHistory(200).items) entries.push(event('snapshot', item));
+  }
+  const since = normalizedSince(opts.since);
   entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
   const filtered = entries.filter(item => {
     if (ok !== null && item.ok !== ok) return false;
     if (pack && item.pack !== pack) return false;
     if (target && item.target !== target) return false;
+    if (since && (!item.at || new Date(item.at) < since)) return false;
     return true;
   });
   const recovery = packTransactions(1, { status: 'unresolved' });
@@ -104,7 +129,7 @@ export function auditView(opts = {}) {
   const result = {
     schema: 'saw-audit/1',
     at: new Date().toISOString(),
-    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed'), pack, target },
+    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed'), pack, target, since: since ? since.toISOString() : 'all' },
     count: filtered.length,
     pending: recovery.unresolved > 0,
     unresolved: recovery.unresolved,

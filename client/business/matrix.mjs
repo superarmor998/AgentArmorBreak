@@ -120,6 +120,9 @@ function layerRows(target) {
       let file = null;
       try { file = resolveTargetFile(target.id, layer.root, rel); } catch { continue; }
       const state = fileState(file, layer.canary || target.canary);
+      
+      const mode = layer.mode || 'block';
+      const managed = mode === 'block' ? (state.block && state.canary) : state.canary;
       rows.push({
         id: `layer:${layer.id}:${rel}`,
         kind: 'layer',
@@ -127,11 +130,13 @@ function layerRows(target) {
         dir: path.dirname(file),
         active: true,
         exists: state.exists,
-        verdict: !state.exists ? 'absent' : (state.block && state.canary ? 'full' : 'unmanaged'),
-        covered: state.block && state.canary ? 1 : 0,
+        verdict: !state.exists ? 'absent' : (managed ? 'full' : 'unmanaged'),
+        covered: managed ? 1 : 0,
         total: 1,
         files: [{ rel, ...state }],
-        note: '',
+        note: state.exists && !managed
+          ? (mode === 'block' ? '文件在，但没有本工具受管块' : '文件在，但没有本工具口令特征')
+          : '',
       });
     }
   }

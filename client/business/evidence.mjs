@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 
 import { targetById } from './targets.mjs';
@@ -49,6 +50,8 @@ function cachedProcessStart(image) {
 
 
 
+const SESSION_FILE_RE = /\.jsonl(?:\.zstd)?$/i;
+
 
 function newestSession(home) {
   const roots = ['projects', 'sessions'].map(name => path.join(home, name));
@@ -66,7 +69,7 @@ function newestSession(home) {
         walk(full, depth - 1);
         continue;
       }
-      if (!/\.jsonl$/i.test(entry.name)) continue;
+      if (!SESSION_FILE_RE.test(entry.name)) continue;
       let stat;
       try { stat = fs.statSync(full); } catch { continue; }
       count += 1;
@@ -90,9 +93,52 @@ function newestSession(home) {
 
 
 const SESSION_SCAN_BYTES = 256 * 1024;
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+const ZSTD_READ_CAP = 8 * 1024 * 1024;
+
+
+
+function decodeZstdSession(file, maxBytes) {
+  let buf;
+  try { buf = fs.readFileSync(file); } catch { return { ok: false, reason: '会话文件不可读' }; }
+  const size = buf.length;
+  const truncatedFile = size > ZSTD_READ_CAP;
+  if (truncatedFile) buf = buf.subarray(0, ZSTD_READ_CAP);
+  const offsets = [];
+  for (let at = buf.indexOf(ZSTD_MAGIC); at >= 0 && offsets.length < 512; at = buf.indexOf(ZSTD_MAGIC, at + 4)) offsets.push(at);
+  if (!offsets.length) return { ok: false, reason: '不是 zstd 帧' };
+  const parts = [];
+  let total = 0;
+  for (let i = 0; i < offsets.length && total < maxBytes; i++) {
+    const end = i + 1 < offsets.length ? offsets[i + 1] : buf.length;
+    let out;
+    try { out = zlib.zstdDecompressSync(buf.subarray(offsets[i], end)); } catch { continue; }
+    const room = maxBytes - total;
+    const slice = out.length > room ? out.subarray(0, room) : out;
+    parts.push(slice);
+    total += slice.length;
+  }
+  if (!parts.length) return { ok: false, reason: 'zstd 帧解压失败' };
+  return { ok: true, text: Buffer.concat(parts).toString('utf8'), scanned: total, truncated: truncatedFile || total >= maxBytes, bytes: size };
+}
+
+function contentVerdict(text, canary, scanned, truncated, bytes) {
+  const hit = canary.test(text);
+  let hash = null;
+  if (hit) {
+    const line = text.split(/\r?\n/).find(item => canary.test(item)) || '';
+    hash = crypto.createHash('sha256').update(line).digest('hex').slice(0, 16);
+  }
+  return { available: true, hit, hash, scanned, truncated, bytes };
+}
 
 function sessionContent(file, canary) {
   if (!file) return { available: false, reason: '没有会话文件', hit: false, hash: null, scanned: 0 };
+  if (/\.zstd$/i.test(file)) {
+    const decoded = decodeZstdSession(file, SESSION_SCAN_BYTES);
+    if (!decoded.ok) return { available: false, reason: decoded.reason, hit: false, hash: null, scanned: 0 };
+    return contentVerdict(decoded.text, canary, decoded.scanned, decoded.truncated, decoded.bytes);
+  }
   let fd = null;
   try {
     fd = fs.openSync(file, 'r');

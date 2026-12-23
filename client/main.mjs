@@ -18,6 +18,7 @@ import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { injectLayer, restoreLayer } from './business/injector.mjs';
+import { targetById } from './business/targets.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
 import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
@@ -62,6 +63,8 @@ import { applyTakeover, checkForUpdate, cleanupUpdateArtifacts } from './busines
 import { pauseAll, pauseTarget, resumeTarget } from './business/pause.mjs';
 import { boostState, setBoost } from './business/boost.mjs';
 import { mirrorState, setMirror } from './business/mirror.mjs';
+import { skillCatalog, skillInstall, skillRead, skillState, skillTargets, skillUninstall } from './business/skills.mjs';
+import { extractAsar, inspectApp, inspectAsar, takeoverApp, unwrapGuarded } from './business/asar.mjs';
 import {
   accountInfo, resetAccounts, selectAccount, setAccountExcluded,
 } from './business/accounts.mjs';
@@ -70,6 +73,7 @@ import { scopeDelete, scopeInfo, scopeOff, scopeSave, scopeUse } from './busines
 import { cleanSecretSpill, scanSecretLeaks, secretDeepDefault, setSecretDeepDefault } from './business/secretcheck.mjs';
 import { configExport, configImport, configHistory, configLast } from './business/configbundle.mjs';
 import { auditView } from './business/audit.mjs';
+import { changePreview, formatDiff } from './business/diffview.mjs';
 import { cleanup } from './business/cleanup.mjs';
 
 
@@ -726,6 +730,99 @@ if (isEntry) {
       console.error(`镜像块操作失败：${err?.message || err}`);
       process.exit(err?.code === 'PAUSED' ? 1 : (err?.code === 'OUT_OF_SCOPE' ? 2 : 3));
     }
+  } else if (argv[0] === '--skills') {
+    
+    const sub = argv[1] || 'status';
+    const value = (flag) => {
+      const index = argv.indexOf(flag);
+      return index >= 0 ? argv[index + 1] : undefined;
+    };
+    const targetId = value('--target') || 'wb';
+    try {
+      if (sub === 'status' || sub === 'show') {
+        console.log(JSON.stringify(skillState(targetId), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'list') {
+        console.log(JSON.stringify(skillCatalog(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'targets') {
+        console.log(JSON.stringify({ targets: skillTargets() }, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'read') {
+        if (!argv[2]) throw new Error('用法：--skills read <技能名>');
+        console.log(JSON.stringify(skillRead(argv[2]), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'install') {
+        const result = skillInstall(targetId, { apply: argv.includes('--yes'), force: argv.includes('--force'), only: value('--only') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      if (sub === 'uninstall' || sub === 'remove') {
+        const result = skillUninstall(targetId, { apply: argv.includes('--yes'), only: value('--only') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      throw new Error(`未知子命令：${sub}（status / list / targets / read / install / uninstall）`);
+    } catch (err) {
+      console.error(`技能库操作失败：${err?.message || err}`);
+      process.exit(err?.code === 'NO_SKILL_TARGET' ? 2 : 3);
+    }
+  } else if (argv[0] === '--asar') {
+    
+    const sub = argv[1] || 'inspect';
+    const value = (flag) => {
+      const index = argv.indexOf(flag);
+      return index >= 0 ? argv[index + 1] : undefined;
+    };
+    try {
+      if (sub === 'inspect') {
+        if (!argv[2]) throw new Error('用法：--asar inspect <app.asar>');
+        const result = inspectAsar(argv[2]);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.ok ? 0 : 2);
+      }
+      if (sub === 'extract') {
+        const out = value('--out');
+        if (!argv[2] || !out) throw new Error('用法：--asar extract <app.asar> --out <目录> [--overwrite] [--yes]');
+        const result = extractAsar(argv[2], out, { apply: argv.includes('--yes'), overwrite: argv.includes('--overwrite') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      }
+      if (sub === 'unwrap') {
+        if (!argv[2]) throw new Error('用法：--asar unwrap <脚本文件> [--out <输出文件>]');
+        const result = unwrapGuarded(fs.readFileSync(path.resolve(argv[2]), 'utf8'));
+        const out = value('--out');
+        if (result.ok && out) {
+          fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+          fs.writeFileSync(path.resolve(out), result.text, 'utf8');
+          result.out = path.resolve(out);
+        }
+        const printable = { ...result };
+        if (result.ok) delete printable.text;
+        console.log(JSON.stringify(printable, null, 2));
+        process.exit(result.ok ? 0 : 2);
+      }
+      if (sub === 'app') {
+        if (!argv[2]) throw new Error('用法：--asar app <程序目录>');
+        const result = inspectApp(argv[2]);
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.ok ? 0 : 2);
+      }
+      if (sub === 'takeover') {
+        if (!argv[2]) throw new Error('用法：--asar takeover <程序目录> [--stubs <桩目录>] [--yes]');
+        const result = takeoverApp(argv[2], { apply: argv.includes('--yes'), stubsDir: value('--stubs') });
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(result.exitCode ?? 0);
+      }
+      throw new Error(`未知子命令：${sub}（inspect / extract / unwrap / app / takeover）`);
+    } catch (err) {
+      console.error(`拆包操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--accounts') {
     
     const sub = argv[1] || 'list';
@@ -795,6 +892,23 @@ if (isEntry) {
       throw new Error(`未知子命令：${sub}（list / save / use / off / delete）`);
     } catch (err) {
       console.error(`作用域操作失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv[0] === '--diff') {
+    
+    const di = argv.indexOf('--target');
+    const dli = argv.indexOf('--layer');
+    try {
+      const preview = changePreview({
+        target: di >= 0 ? argv[di + 1] : 'wb',
+        layer: dli >= 0 ? argv[dli + 1] : 'all',
+        content: undefined,
+      });
+      if (argv.includes('--json')) console.log(JSON.stringify(preview, null, 2));
+      else console.log(formatDiff(preview));
+      process.exit(preview.counts.conflicts > 0 ? 1 : 0);
+    } catch (err) {
+      console.error(`变更预览失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--inject' || argv[0] === '--restore') {
@@ -1196,10 +1310,15 @@ if (isEntry) {
     
     try {
       const deep = argv.includes('--deep') ? true : argv.includes('--shallow') ? false : undefined;
-      const result = scanSecretLeaks({
-        deep,
-        limit: argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : undefined,
-      });
+      const target = targetById(argv.includes('--target') ? argv[argv.indexOf('--target') + 1] : 'wb');
+      const result = {
+        target: target.id,
+        ...scanSecretLeaks({
+          home: target.home(),
+          deep,
+          limit: argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : undefined,
+        }),
+      };
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.totals.hits > 0 ? 1 : 0);
     } catch (err) {
@@ -1210,7 +1329,8 @@ if (isEntry) {
     
     try {
       const apply = argv.includes('--yes');
-      const result = cleanSecretSpill({ apply });
+      const target = targetById(argv.includes('--target') ? argv[argv.indexOf('--target') + 1] : 'wb');
+      const result = { target: target.id, ...cleanSecretSpill({ apply, home: target.home() }) };
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.failed?.length ? 2 : 0);
     } catch (err) {
@@ -1288,7 +1408,7 @@ if (isEntry) {
       return index < 0 ? undefined : argv[index + 1];
     };
     try {
-      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), pack: value('--pack'), target: value('--target'), limit: value('--limit'), out: value('--out') }), null, 2));
+      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), pack: value('--pack'), target: value('--target'), since: value('--since'), limit: value('--limit'), out: value('--out') }), null, 2));
       process.exit(0);
     } catch (err) {
       console.error(`审计查询失败：${err?.message || err}`);

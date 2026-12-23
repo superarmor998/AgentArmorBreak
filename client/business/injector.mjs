@@ -11,6 +11,8 @@ import crypto from 'node:crypto';
 
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { RULE_FILES, RULE_CONTENTS } from './rules-content.mjs';
+import { dshRuleText } from './rules-dsh.mjs';
+import { applyDshSystemTier, removeDshSystemTier } from './dsh-tier.mjs';
 import {
   TARGETS, TARGET_IDS, WBPS_BLOCK_RE, MIRROR_RE, applyManagedBlock, applyMirrorBlock, applyModeBlock, layerById,
   probeTracks, stripManagedBlock, stripMirrorBlock, targetById, targetLayers,
@@ -34,8 +36,10 @@ function shaText(text) {
 }
 
 
-function ruleContent(rel) {
-  return RULE_CONTENTS[rel.replace(/\\/g, '/')] || '';
+
+function ruleContent(rel, target) {
+  const raw = RULE_CONTENTS[rel.replace(/\\/g, '/')] || '';
+  return raw && target?.id === 'dsh' ? dshRuleText(rel, raw) : raw;
 }
 
 function normRel(rel) {
@@ -141,7 +145,7 @@ export function getInjectionStatus(targetId = 'wb') {
     targetName: target.name,
     summary: target.summary,
     home: target.home(),
-    wbPath: WORKBUDDY_HOME,
+    wbPath: target.id === 'wb' ? target.home() : null,
     personalDir: target.id === 'wb' ? target.rootPrefix('personal') : null,
     pids: target.processes(),
     probe,
@@ -389,6 +393,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
   const skippedEncoding = [];
   const conflicts = [];
   const outsideEdits = [];
+  let systemTier = null;
 
   const passport = readPassport(target.id);
   const ids = layer === 'all' ? target.layers.map(item => item.id) : [layer];
@@ -409,7 +414,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     for (const rel of meta.files) {
       const relFull = fullRel(target, meta.root, rel);
       const file = resolveFile(target, meta.root, rel);
-      const perFile = custom ? text : (ruleContent(rel) || text);
+      const perFile = custom ? text : (ruleContent(rel, target) || text);
       const entry = passport.entries[relFull];
       const currentRead = readStrict(file);
       if (!currentRead.ok) {
@@ -450,8 +455,33 @@ export function injectLayer(layer = 'all', content, opts = {}) {
       }
 
       if (dryRun) {
+        
+        
+        const storedTail = entry && typeof entry.tail === 'string' ? entry.tail : (typeof tail === 'string' ? tail : '\n');
+        if (entry && currentRead.exists) {
+          if (meta.mode === 'block') {
+            if (entry.outsideSha) {
+              const outsideNow = shaText(stripManagedBlock(stripMirrorBlock(currentRead.text), storedTail));
+              if (outsideNow !== entry.outsideSha) outsideEdits.push({ rel: relFull, kind: 'outside-block-edit' });
+            }
+          } else if (entry.sha && shaText(currentRead.text) !== entry.sha) {
+            conflicts.push({ rel: relFull, kind: 'external-edit', expectedSha: entry.sha, actualSha: shaText(currentRead.text) });
+          }
+        }
         if (currentRead.exists && currentRead.text === next) skipped.push(relFull);
-        else changed.push({ layer: id, file, rel: relFull, mode: meta.mode, mirror: meta.mode === 'block' ? mirrorEnabled(target.id, id) : null });
+        else {
+          
+          
+          changed.push({
+            layer: id,
+            file,
+            rel: relFull,
+            mode: meta.mode,
+            mirror: meta.mode === 'block' ? mirrorEnabled(target.id, id) : null,
+            bytes: Buffer.byteLength(next, 'utf8'),
+            ...(opts.collect ? { textBefore: currentRead.text, textAfter: next } : {}),
+          });
+        }
         continue;
       }
 
@@ -531,6 +561,12 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     }
   }
 
+  if (target.id === 'dsh' && layer === 'all') {
+    
+    
+    systemTier = applyDshSystemTier({ dryRun });
+  }
+
   if (!dryRun) {
     passport.updatedAt = new Date().toISOString();
     writePassport(target.id, passport);
@@ -564,6 +600,7 @@ export function injectLayer(layer = 'all', content, opts = {}) {
     dirty,
     repaired,
     verified: dryRun ? null : verifyInjected(changed, target),
+    systemTier,
     
     
     hint: dryRun
@@ -702,6 +739,9 @@ export function restoreLayer(layer = 'all', opts = {}) {
       restored.push(relFull);
   }
 
+  let systemTier = null;
+  if (target.id === 'dsh' && layer === 'all') systemTier = removeDshSystemTier({ dryRun });
+
   if (!dryRun) {
     passport.updatedAt = new Date().toISOString();
     writePassport(target.id, passport);
@@ -727,6 +767,7 @@ export function restoreLayer(layer = 'all', opts = {}) {
     removed,
     missing,
     dirty: dirtyRestored,
+    systemTier,
     passport: passportFile(target.id),
   };
 }

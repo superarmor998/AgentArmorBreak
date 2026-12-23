@@ -17,6 +17,8 @@ import { TERMS_TEXT, TERMS_VERSION } from './terms.mjs';
 import {
   buildPlan, getInjectionStatus, injectLayer, passportState, restoreLayer, targetList,
 } from './business/injector.mjs';
+import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
+import { changePreview } from './business/diffview.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
@@ -68,6 +70,8 @@ import { createJob, getJob, listJobs, cancelJob, JOB_TYPES, runDirect } from './
 import { pauseAll, pauseStatus, pauseTarget, resumeTarget } from './business/pause.mjs';
 import { setBoost, boostState } from './business/boost.mjs';
 import { mirrorState, setMirror } from './business/mirror.mjs';
+import { skillCatalog, skillInstall, skillRead, skillState, skillTargets, skillUninstall } from './business/skills.mjs';
+import { inspectApp, inspectAsar, takeoverApp, unwrapGuarded } from './business/asar.mjs';
 import {
   listSnapshots, verifyHistory as snapshotVerifyHistory, verifySnapshot, verifySnapshots,
 } from './business/snapshots.mjs';
@@ -248,6 +252,9 @@ export function createConsoleServer(opts = {}) {
         uptimeMs: Date.now() - STARTED_AT,
         stateDir: STATE_DIR,
         workBuddyHome: WORKBUDDY_HOME,
+        targetHomes: Object.fromEntries(TARGET_IDS.map(id => {
+          try { return [id, TARGETS[id].home()]; } catch { return [id, null]; }
+        })),
         terms: termsState(),
         readOnly: readOnlyMode,
         jobTypes: JOB_TYPES,
@@ -284,6 +291,12 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/injection/plan' && method === 'GET') {
       return sendJson(res, await guard(() => buildPlan(url.searchParams.get('target') || 'wb')));
+    }
+    if (pathname === '/api/injection/diff' && method === 'GET') {
+      return sendJson(res, await guard(() => changePreview({
+        target: url.searchParams.get('target') || 'wb',
+        layer: url.searchParams.get('layer') || 'all',
+      })));
     }
     if (pathname === '/api/injection/inject' && method === 'POST') {
       const body = await readJson(req);
@@ -546,7 +559,7 @@ export function createConsoleServer(opts = {}) {
       try {
         const body = await readJson(req);
         if (body.action !== 'view') throw new Error('审计 action 只接受 view');
-        return sendJson(res, auditView({ source: body.source, ok: body.ok, pack: body.pack, target: body.target, limit: body.limit, out: body.out }));
+        return sendJson(res, auditView({ source: body.source, ok: body.ok, pack: body.pack, target: body.target, since: body.since, limit: body.limit, out: body.out }));
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw new HttpError(400, String(error?.message || error), 'BAD_AUDIT_FILTER');
@@ -752,6 +765,52 @@ export function createConsoleServer(opts = {}) {
       if (apply) event('mirror', `镜像块已${enabled ? '开启' : '关闭'}（${target}，${result.selectedLayers.join(' / ')}）${injection ? `，同步 ${injection.changed.length} 个文件` : '，待重新写入'}`, 'info');
       return sendJson(res, { ...result, injection });
     }
+    if (pathname === '/api/skills' && method === 'GET') {
+      const target = url.searchParams.get('target') || 'wb';
+      const view = url.searchParams.get('view') || '';
+      if (view === 'catalog') return sendJson(res, await guard(() => skillCatalog()));
+      if (view === 'targets') return sendJson(res, await guard(() => ({ targets: skillTargets() })));
+      if (view === 'read') return sendJson(res, await guard(() => skillRead(url.searchParams.get('name') || '')));
+      return sendJson(res, await guard(() => skillState(target)));
+    }
+    if (pathname === '/api/skills' && method === 'POST') {
+      const body = await readJson(req);
+      const target = body.target || 'wb';
+      if (body.action === 'install') {
+        const result = await guard(() => skillInstall(target, { apply: Boolean(body.apply), force: Boolean(body.force), only: body.only }));
+        audit('skills-install', { target, apply: Boolean(body.apply), conflicts: result.conflicts?.length || 0, planned: result.planned?.length || 0 });
+        if (result.dryRun === false) event('skills', `技能库已写入 ${target}：新装 ${result.installed?.length || 0}，替换 ${result.replaced?.length || 0}`, 'info');
+        return sendJson(res, result);
+      }
+      if (body.action === 'uninstall') {
+        const result = await guard(() => skillUninstall(target, { apply: Boolean(body.apply), only: body.only }));
+        audit('skills-uninstall', { target, apply: Boolean(body.apply), removed: result.removed?.length || 0 });
+        if (result.dryRun === false) event('skills', `技能库已从 ${target} 移出 ${result.removed?.length || 0} 个技能`, 'info');
+        return sendJson(res, result);
+      }
+      throw new HttpError(400, '未知技能库操作（install / uninstall）', 'BAD_ACTION');
+    }
+    if (pathname === '/api/asar' && method === 'GET') {
+      return sendJson(res, await guard(() => inspectAsar(url.searchParams.get('file') || '')));
+    }
+    if (pathname === '/api/asar' && method === 'POST') {
+      const body = await readJson(req);
+      if (body.action === 'inspect-app') return sendJson(res, await guard(() => inspectApp(body.app)));
+      if (body.action === 'takeover') {
+        const result = await guard(() => takeoverApp(body.app, { apply: Boolean(body.apply), stubsDir: body.stubs }));
+        audit('asar-takeover', { app: body.app, apply: Boolean(body.apply) });
+        if (result.dryRun === false) event('asar', 'Electron 应用已接管为目录加载', 'info');
+        return sendJson(res, result);
+      }
+      if (body.action === 'unwrap') {
+        return sendJson(res, await guard(() => {
+          const result = unwrapGuarded(String(body.text || ''));
+          if (result.ok) delete result.text;
+          return result;
+        }));
+      }
+      throw new HttpError(400, '未知拆包操作（inspect-app / takeover / unwrap）', 'BAD_ACTION');
+    }
     if (pathname === '/api/accounts' && method === 'GET') {
       return sendJson(res, await guard(() => accountInfo()));
     }
@@ -873,9 +932,14 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/secret/scan' && method === 'GET') {
       const deepParam = url.searchParams.get('deep');
-      return sendJson(res, await guard(() => scanSecretLeaks({
-        deep: deepParam === '1' ? true : deepParam === '0' ? false : undefined,
-        limit: Number(url.searchParams.get('limit')) || undefined,
+      const target = await guard(() => targetById(url.searchParams.get('target') || 'wb'));
+      return sendJson(res, await guard(() => ({
+        target: target.id,
+        ...scanSecretLeaks({
+          home: target.home(),
+          deep: deepParam === '1' ? true : deepParam === '0' ? false : undefined,
+          limit: Number(url.searchParams.get('limit')) || undefined,
+        }),
       })));
     }
     if (pathname === '/api/secret/settings' && method === 'GET') {
@@ -891,8 +955,13 @@ export function createConsoleServer(opts = {}) {
     if (pathname === '/api/secret/clean' && method === 'POST') {
       const body = await readJson(req);
       const apply = Boolean(body.apply);
-      const result = await guard(() => cleanSecretSpill({ apply }));
+      const target = await guard(() => targetById(body.target || 'wb'));
+      const result = await guard(() => ({
+        target: target.id,
+        ...cleanSecretSpill({ apply, home: target.home() }),
+      }));
       audit('secret-clean', {
+        target: target.id,
         apply,
         count: result.count,
         moved: (result.moved || []).map(item => item.rel),
@@ -941,7 +1010,9 @@ export function createConsoleServer(opts = {}) {
       audit('mode', { level: want });
       return sendJson(res, st);
     }
-    if (pathname === '/api/verify/history' && method === 'GET') return sendJson(res, { history: verifyHistory() });
+    if (pathname === '/api/verify/history' && method === 'GET') {
+      return sendJson(res, { history: verifyHistory(url.searchParams.get('target') || 'all') });
+    }
     if (pathname === '/api/process' && method === 'POST') {
       const body = await readJson(req);
       return sendJson(res, await guard(() => processAction(body.action)));
@@ -980,7 +1051,9 @@ export function createConsoleServer(opts = {}) {
       const result = await guard(() => (body.file ? quarantineFinding(body.file, targetId) : quarantineAll(body.dirs, targetId)));
       return sendJson(res, body.file ? result : { results: result });
     }
-    if (pathname === '/api/armor/quarantine/list' && method === 'GET') return sendJson(res, { items: quarantineList() });
+    if (pathname === '/api/armor/quarantine/list' && method === 'GET') {
+      return sendJson(res, { items: quarantineList(url.searchParams.get('target') || 'all') });
+    }
     if (pathname === '/api/armor/quarantine/restore' && method === 'POST') {
       const body = await readJson(req);
       return sendJson(res, await guard(() => quarantineRestore(body.id)));
@@ -1009,11 +1082,13 @@ export function createConsoleServer(opts = {}) {
     }
     if (pathname === '/api/archive/create' && method === 'POST') {
       const body = await readJson(req);
-      return sendJson(res, await guard(() => archiveState(body.label)));
+      return sendJson(res, await guard(() => archiveState(body.label, body.target || url.searchParams.get('target') || 'wb')));
     }
-    if (pathname === '/api/archive/list' && method === 'GET') return sendJson(res, { items: archiveList() });
+    if (pathname === '/api/archive/list' && method === 'GET') {
+      return sendJson(res, { items: archiveList(url.searchParams.get('target') || 'all') });
+    }
     if (pathname === '/api/archive/diff' && method === 'GET') {
-      return sendJson(res, diffArchive(url.searchParams.get('kind') || 'kernel'));
+      return sendJson(res, diffArchive(url.searchParams.get('kind') || 'kernel', url.searchParams.get('target') || 'wb'));
     }
     if (pathname === '/api/archive/restore' && method === 'POST') {
       const body = await readJson(req);

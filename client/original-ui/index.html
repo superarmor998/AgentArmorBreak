@@ -348,6 +348,7 @@
             </div>
             <p class="section-note">生效核验：先看覆盖矩阵（哪些账号/加载点真的带受管块），再下一次性探针确认真送达模型。</p>
             <div class="btn-row">
+              <button class="btn tiny" id="maint-diff" type="button"><span data-icon="file" data-size="13"></span>变更预览</button>
               <button class="btn tiny" id="maint-coverage" type="button"><span data-icon="grid" data-size="13"></span>覆盖矩阵</button>
               <button class="btn tiny" id="maint-dedupe" type="button"><span data-icon="layers" data-size="13"></span>备份去重</button>
               <button class="btn tiny" id="maint-probe" type="button"><span data-icon="radar" data-size="13"></span>下探针</button>
@@ -393,6 +394,12 @@
               <input id="maint-pack-file" type="file" accept=".json,application/json" hidden />
               <button class="btn tiny" id="maint-acceptance" type="button"><span data-icon="checkCircle" data-size="13"></span>跑验收</button>
               <button class="btn tiny" id="maint-acceptance-history" type="button"><span data-icon="list" data-size="13"></span>验收历史</button>
+            </div>
+            <p class="section-note">技能库（超级破甲自研）：按目标把内置技能装到对应 skills 目录；冲突不覆盖，移出只搬状态目录备份。</p>
+            <div class="btn-row">
+              <button class="btn tiny" id="maint-skills-status" type="button"><span data-icon="grid" data-size="13"></span>技能状态</button>
+              <button class="btn tiny" id="maint-skills-install" type="button"><span data-icon="plus" data-size="13"></span>安装技能库</button>
+              <button class="btn tiny" id="maint-skills-uninstall" type="button"><span data-icon="undo" data-size="13"></span>移出技能库</button>
             </div>
             <p class="section-note mono" id="maint-out" style="white-space:pre-wrap">—</p>
             <details class="audit-box">

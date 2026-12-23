@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { LIMITS, STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { publish } from './bus.mjs';
-import { processIds, personalDir, resolveTargetFile, targetFiles } from './injector.mjs';
+import { processIds, resolveTargetFile, targetFiles } from './injector.mjs';
 import { targetById } from './targets.mjs';
 
 const EVENTS = path.join(STATE_DIR, 'events.json');
@@ -214,7 +214,7 @@ export function quarantineAll(dirs, targetId = 'wb') {
   return results;
 }
 
-export function quarantineList() {
+export function quarantineList(targetId = 'all') {
   ensure(QUAR);
   const items = [];
   for (const name of fs.readdirSync(QUAR)) {
@@ -224,7 +224,9 @@ export function quarantineList() {
     try { stat = fs.statSync(file); } catch { continue; }
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8')); } catch {}
-    items.push({ id: name, ...meta, size: stat.size, time: meta.time || stat.mtime.toISOString() });
+    const owner = meta.target || 'wb';
+    if (targetId && targetId !== 'all' && owner !== targetId) continue;
+    items.push({ id: name, ...meta, target: owner, size: stat.size, time: meta.time || stat.mtime.toISOString() });
   }
   return items.sort((a, b) => String(b.time).localeCompare(String(a.time)));
 }
@@ -236,8 +238,9 @@ export function quarantineRestore(id) {
   if (!fs.existsSync(file) || !fs.existsSync(metaFile)) throw new Error('隔离项不存在');
   const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
   const target = path.resolve(String(meta.original || ''));
-  const home = path.resolve(WORKBUDDY_HOME);
-  if (!target.startsWith(home + path.sep)) throw new Error('还原目标越界');
+  const owner = targetById(meta.target || 'wb');
+  const home = path.resolve(owner.home());
+  if (!target.startsWith(home + path.sep)) throw new Error(`还原目标不在 ${owner.name} 数据目录`);
 
   ensure(path.dirname(target));
   if (fs.existsSync(target)) fs.copyFileSync(target, `${target}.restore.bak`);
@@ -245,8 +248,8 @@ export function quarantineRestore(id) {
   fs.unlinkSync(file);
   fs.unlinkSync(metaFile);
   event('restore', `已还原 ${path.basename(target)}`, 'warn');
-  audit('quarantine-restore', { id, target });
-  return { success: true, id, restored: target };
+  audit('quarantine-restore', { id, target: owner.id, restored: target });
+  return { success: true, id, target: owner.id, restored: target };
 }
 
 function walkFiles(root, current, out) {
@@ -264,64 +267,64 @@ function walkFiles(root, current, out) {
   }
 }
 
-export function archiveState(label = 'manual') {
+export function archiveState(label = 'manual', targetId = 'wb') {
+  const target = targetById(targetId);
+  const home = path.resolve(target.home());
   const safeLabel = String(label || 'manual').replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'manual';
   const id = `${new Date().toISOString().replace(/[:.]/g, '-')}-${safeLabel}`;
   const dir = path.join(ARCHIVE, id);
   ensure(dir);
-  const files = [];
-  walkFiles(WORKBUDDY_HOME, path.join(WORKBUDDY_HOME, 'rules'), files);
-  const personal = personalDir();
-  if (personal) {
-    for (const rel of ['SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md']) {
-      const file = path.join(personal, rel);
-      try {
-        const stat = fs.lstatSync(file);
-        if (stat.isFile() && stat.size <= LIMITS.archiveFileBytes) files.push({ root: WORKBUDDY_HOME, path: file });
-      } catch {}
-    }
-  }
-
   const copied = [];
-  for (const item of files) {
-    const rel = path.relative(WORKBUDDY_HOME, item.path);
-    const dest = path.join(dir, rel);
+  const seen = new Set();
+  for (const { root, rel } of targetFiles('all', target.id)) {
+    let file;
+    try { file = resolveTargetFile(target.id, root, rel); } catch { continue; }
+    if (seen.has(file)) continue;
+    seen.add(file);
+    let stat;
+    try { stat = fs.lstatSync(file); } catch { continue; }
+    if (!stat.isFile() || stat.size > LIMITS.archiveFileBytes) continue;
+    const relHome = path.relative(home, file);
+    if (!relHome || relHome.startsWith('..')) continue;
+    const dest = path.join(dir, relHome);
     ensure(path.dirname(dest));
-    fs.copyFileSync(item.path, dest);
-    copied.push(rel.replace(/\\/g, '/'));
+    fs.copyFileSync(file, dest);
+    copied.push(relHome.replace(/\\/g, '/'));
   }
-  atomicJson(path.join(dir, 'meta.json'), { id, label: safeLabel, createdAt: new Date().toISOString(), count: copied.length });
-  event('archive', `已创建存档 ${id}（${copied.length} 个文件）`, 'ok');
-  audit('archive-create', { id, count: copied.length });
-  return { id, count: copied.length, files: copied };
+  atomicJson(path.join(dir, 'meta.json'), { id, label: safeLabel, target: target.id, createdAt: new Date().toISOString(), count: copied.length });
+  event('archive', `已创建存档 ${id}（${target.name} · ${copied.length} 个文件）`, 'ok');
+  audit('archive-create', { id, target: target.id, count: copied.length });
+  return { id, target: target.id, count: copied.length, files: copied };
 }
 
-export function archiveList() {
+export function archiveList(targetId = 'all') {
   ensure(ARCHIVE);
-  return fs.readdirSync(ARCHIVE)
-    .filter(name => {
-      try { return fs.statSync(path.join(ARCHIVE, name)).isDirectory(); } catch { return false; }
-    })
-    .sort()
-    .reverse()
-    .map(id => {
-      const dir = path.join(ARCHIVE, id);
-      const files = [];
-      walkFiles(dir, dir, files);
-      let meta = {};
-      try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch {}
-      return {
-        id,
-        createdAt: meta.createdAt || null,
-        label: meta.label || 'manual',
-        files: files.map(item => path.relative(dir, item.path).replace(/\\/g, '/')).filter(name => name !== 'meta.json'),
-      };
+  const list = [];
+  for (const id of fs.readdirSync(ARCHIVE)) {
+    const dir = path.join(ARCHIVE, id);
+    let dirStat;
+    try { dirStat = fs.statSync(dir); } catch { continue; }
+    if (!dirStat.isDirectory()) continue;
+    let meta = {};
+    try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch {}
+    const owner = meta.target || 'wb';
+    if (targetId && targetId !== 'all' && owner !== targetId) continue;
+    const files = [];
+    walkFiles(dir, dir, files);
+    list.push({
+      id,
+      target: owner,
+      createdAt: meta.createdAt || null,
+      label: meta.label || 'manual',
+      files: files.map(item => path.relative(dir, item.path).replace(/\\/g, '/')).filter(name => name !== 'meta.json'),
     });
+  }
+  return list.sort((a, b) => String(b.id).localeCompare(String(a.id)));
 }
 
-export function diffArchive(kind = 'kernel') {
-  const list = archiveList();
-  if (list.length < 2) return { error: '至少需要两个存档才能比较' };
+export function diffArchive(kind = 'kernel', targetId = 'wb') {
+  const list = archiveList(targetId);
+  if (list.length < 2) return { error: '当前目标至少需要两个存档才能比较' };
   const [latest, previous] = list;
   const changes = [];
   const names = new Set([...latest.files, ...previous.files]);
@@ -343,16 +346,19 @@ export function diffArchive(kind = 'kernel') {
       });
     }
   }
-  return { latest: latest.id, previous: previous.id, kind, changes };
+  return { latest: latest.id, previous: previous.id, kind, target: latest.target, changes };
 }
 
 export function archiveRestore(id) {
   if (!/^[0-9T-]+-[a-z0-9_-]{1,32}$/i.test(String(id || ''))) throw new Error('存档编号不合法');
   const dir = path.join(ARCHIVE, id);
   if (!fs.existsSync(dir)) throw new Error('存档不存在');
+  let meta = {};
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch {}
+  const owner = targetById(meta.target || 'wb');
   const files = [];
   walkFiles(dir, dir, files);
-  const home = path.resolve(WORKBUDDY_HOME);
+  const home = path.resolve(owner.home());
   const restored = [];
   for (const item of files) {
     const rel = path.relative(dir, item.path);
@@ -364,12 +370,12 @@ export function archiveRestore(id) {
     fs.copyFileSync(item.path, target);
     restored.push(rel.replace(/\\/g, '/'));
   }
-  event('restore', `已从存档 ${id} 还原 ${restored.length} 个文件`, 'warn');
-  audit('archive-restore', { id, count: restored.length });
-  return { success: true, id, restored };
+  event('restore', `已从存档 ${id} 还原 ${owner.name} 的 ${restored.length} 个文件`, 'warn');
+  audit('archive-restore', { id, target: owner.id, count: restored.length });
+  return { success: true, id, target: owner.id, restored };
 }
 
-export function verifyHistory() {
+function readVerifyLog() {
   try {
     const list = JSON.parse(fs.readFileSync(EVIDENCE, 'utf8'));
     return Array.isArray(list) ? list : [];
@@ -378,11 +384,17 @@ export function verifyHistory() {
   }
 }
 
+export function verifyHistory(targetId = 'all') {
+  const list = readVerifyLog();
+  if (!targetId || targetId === 'all') return list;
+  return list.filter(item => (item.target || 'wb') === targetId);
+}
+
 export function recordVerify(result) {
-  const list = verifyHistory();
+  const list = readVerifyLog();
   list.push({ time: new Date().toISOString(), ...result });
-  try { atomicJson(EVIDENCE, list.slice(-30)); } catch {}
-  return list.slice(-30);
+  try { atomicJson(EVIDENCE, list.slice(-120)); } catch {}
+  return list.slice(-120);
 }
 
 export function selfCheck(targetId = 'wb') {
