@@ -15,6 +15,18 @@ const ROOT = path.join(STATE_DIR, 'backups');
 const SNAPSHOT_RE = /^(.*)\.(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.bak$/;
 const HISTORY_RE = /^(.*)\.(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.(?:stale|anchor\.bak)$/;
 
+
+
+const DEFAULT_QUOTA_MB = 256;
+
+export function backupQuotaBytes(value) {
+  const raw = value !== undefined && value !== null && value !== ''
+    ? Number(value)
+    : Number(process.env.SAW_BACKUP_QUOTA_MB);
+  const mb = Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_QUOTA_MB;
+  return Math.round(mb * 1024 * 1024);
+}
+
 function walk(dir, base = dir, out = []) {
   let entries = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
@@ -48,7 +60,7 @@ function addTo(bucket, item) {
   if (!bucket.newest || item.mtime > bucket.newest) bucket.newest = item.mtime;
 }
 
-export function backupUsage() {
+export function backupUsage(opts = {}) {
   const items = walk(ROOT);
   const totals = emptyBucket();
   const byTarget = new Map();
@@ -127,9 +139,28 @@ export function backupUsage() {
       oldest: totals.oldest ? new Date(totals.oldest).toISOString() : null,
       newest: totals.newest ? new Date(totals.newest).toISOString() : null,
     },
+    quota: quotaOf(totals.bytes, backupQuotaBytes(opts.quotaBytes), items),
     targets,
     baselines,
     baselineBytes: baselines.reduce((sum, item) => sum + item.bytes, 0),
+  };
+}
+
+
+function quotaOf(used, limit, items) {
+  if (!limit) return { bytes: 0, used, percent: 0, over: false, unlimited: true, largest: [] };
+  const largest = [...items]
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 5)
+    .map(item => ({ rel: item.rel, bytes: item.size }));
+  return {
+    bytes: limit,
+    used,
+    percent: Math.min(999, Math.round((used / limit) * 100)),
+    over: used > limit,
+    exceedBytes: used > limit ? used - limit : 0,
+    unlimited: false,
+    largest,
   };
 }
 
@@ -206,9 +237,17 @@ export function dedupeBackups(opts = {}) {
 
 
 
+
+
 export function pruneBackups(opts = {}) {
   const apply = Boolean(opts.apply);
-  const keep = Math.max(1, Math.min(Number(opts.keep) || 6, 50));
+  const targetBytes = opts.bytes !== undefined && opts.bytes !== null && opts.bytes !== ''
+    ? Math.max(1, Number(opts.bytes) || 0)
+    : 0;
+  
+  const keepGiven = opts.keep !== undefined && opts.keep !== null && opts.keep !== '';
+  const keepDefault = targetBytes ? 1 : 6;
+  const keep = Math.max(1, Math.min(Number(keepGiven ? opts.keep : keepDefault) || keepDefault, 50));
   const historyKeep = Math.max(1, Math.min(Number(opts.historyKeep) || keep, 50));
   const targetFilter = opts.target && opts.target !== 'all' ? [targetById(opts.target).id] : TARGET_IDS;
   const results = [];
@@ -230,6 +269,7 @@ export function pruneBackups(opts = {}) {
     const deleted = [];
     const failed = [];
     const kept = [];
+    const candidates = [];
     let freedBytes = 0;
 
     for (const group of groups.values()) {
@@ -240,19 +280,43 @@ export function pruneBackups(opts = {}) {
           kept.push({ rel: item.rel, bytes: item.size });
           return;
         }
-        if (!apply) {
-          deleted.push({ rel: item.rel, bytes: item.size, planned: true });
-          freedBytes += item.size;
-          return;
-        }
-        try {
-          fs.rmSync(item.file, { force: true });
-          deleted.push({ rel: item.rel, bytes: item.size });
-          freedBytes += item.size;
-        } catch (error) {
-          failed.push({ rel: item.rel, error: String(error?.message || error).slice(0, 160) });
-        }
+        candidates.push({ item, reason: 'generation' });
       });
+    }
+
+    
+    
+    const drop = [];
+    if (targetBytes) {
+      let used = items.reduce((sum, item) => sum + item.size, 0);
+      const ordered = [...candidates].sort((a, b) => a.item.mtime - b.item.mtime);
+      for (const candidate of ordered) {
+        if (used <= targetBytes) break;
+        drop.push({ item: candidate.item, reason: 'quota' });
+        used -= candidate.item.size;
+      }
+    } else {
+      drop.push(...candidates);
+    }
+    const dropSet = new Set(drop.map(entry => entry.item.rel));
+    for (const candidate of candidates) {
+      if (dropSet.has(candidate.item.rel)) continue;
+      kept.push({ rel: candidate.item.rel, bytes: candidate.item.size });
+    }
+
+    for (const candidate of drop) {
+      if (!apply) {
+        deleted.push({ rel: candidate.item.rel, bytes: candidate.item.size, planned: true, reason: candidate.reason });
+        freedBytes += candidate.item.size;
+        continue;
+      }
+      try {
+        fs.rmSync(candidate.item.file, { force: true });
+        deleted.push({ rel: candidate.item.rel, bytes: candidate.item.size, reason: candidate.reason });
+        freedBytes += candidate.item.size;
+      } catch (error) {
+        failed.push({ rel: candidate.item.rel, error: String(error?.message || error).slice(0, 160) });
+      }
     }
 
     let removedDirs = 0;
@@ -261,6 +325,8 @@ export function pruneBackups(opts = {}) {
         .filter(entry => entry.isDirectory()).length;
     } catch { }
 
+    const before = items.reduce((sum, item) => sum + item.size, 0);
+    const after = Math.max(0, before - freedBytes);
     results.push({
       target: id,
       keep,
@@ -269,17 +335,24 @@ export function pruneBackups(opts = {}) {
       failed,
       kept: kept.length,
       freedBytes,
+      quota: targetBytes
+        ? { bytes: targetBytes, before, after, reached: after <= targetBytes }
+        : null,
       removedDirs,
     });
   }
 
+  const before = results.reduce((sum, item) => sum + (item.quota?.before || 0), 0);
+  const after = results.reduce((sum, item) => sum + (item.quota?.after || 0), 0);
   return {
     apply,
     keep,
     historyKeep,
+    bytes: targetBytes || null,
     at: new Date().toISOString(),
     targets: results,
     freedBytes: results.reduce((sum, item) => sum + item.freedBytes, 0),
+    quota: targetBytes ? { bytes: targetBytes, before, after, reached: after <= targetBytes } : null,
     hint: apply ? '' : '演练结果：确认无误后用 apply=true 再调一次。',
   };
 }

@@ -39,14 +39,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.37.7.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.37.7/AgentArmorBreak-v1.37.7.exe) |
-| Size | 95,574,176 bytes (91.1 MB) |
-| SHA-256 | `c23920c7169e956045df268119d6bbddd2da3b795c650d9232b24c565af86a8d` |
+| File | [`AgentArmorBreak-v1.39.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.39.0/AgentArmorBreak-v1.39.0.exe) |
+| Size | 95,637,152 bytes (91.2 MB) |
+| SHA-256 | `5dc2cbd659be5f65f57f66e1d6ee88316539c44fbd87dd688180f612c214d2a5` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.37.7.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.39.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -202,6 +202,8 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🩹 **Dirty-backup guard** | When no original baseline exists but the file already carries this tool's content, the patched copy is never stored as the "official original"; it is marked `dirty` and restore reports it honestly |
 | 🧭 **Anchor repair** | Diagnoses nested, duplicated, orphaned or drifted `[[wbps:begin]]` / `[[wbps:end]]` markers with file and line numbers, then clears the residue so the next write re-pins a clean block |
 | 📦 **Backup management** | Reports snapshot / history / moved-directory usage and per-file generations; prunes by generation (6 kept by default) and merges byte-identical snapshots by content SHA-256; never touches the original baseline |
+| 🧪 **Structure check** | `--struct-check [--target all\|wb\|…] [--json]` or `--struct-check <file…>` reads every carrier back in its own format: JSON parses, YAML has no tabs or unbalanced brackets, TOML headers close, frontmatter closes, all three managed marker families appear exactly once; single-file mode checks rules you edited by hand and an `AGENTS.md` you copied in; each run leaves a record (verdict plus issue codes, never the body) visible in `--audit --source struct` |
+| 💾 **Backup quota** | `--backup-usage` reports total, quota (256 MB by default, `SAW_BACKUP_QUOTA_MB`, 0 disables) and the five largest items; `--prune [--keep N] [--bytes N] [--yes]` keeps generations first, then drops the oldest candidates until the byte target is met, always leaving one generation per file; dry run by default |
 | 🧽 **Residue cleanup** | Exact-match scan for interrupted temp files, orphan baselines and empty tool directories; dry-run by default, per-file delete only after confirmation |
 | 🕵️ **Layer evidence** | Compares file mtime, process start time, newest session creation time and the session header content to answer "restart, new session, or wrong account?" |
 | 🗺️ **Coverage matrix** | Ticks every account directory and load point: whether the injection target is the most recently active account and which accounts lack the block — catches the false green of "several accounts, one covered" |
@@ -239,7 +241,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) together with three groups of state-level settings (scope presets, anchor pins, layer toggles) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
 | 🕘 **Config history** | `--config history [--ok\|--failed] [--sections a,b [--match any\|all]] [--limit N] [--out file]` reviews template writes, filters by outcome and section combination (`any` matches one, `all` requires every listed section), and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports outcome/section filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
-| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points; config history adds `--sections` filtering; the console audit view supports combined filters and download |
+| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points; config history adds `--sections` filtering; the console audit view supports combined filters and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
 

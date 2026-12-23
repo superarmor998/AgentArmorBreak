@@ -20,9 +20,11 @@ import { classifyIntegrity, describeReason, reasonTitle } from '../reasons.mjs';
 import { fingerprint } from '../fingerprint.mjs';
 import { planeMeta, TAMPER_LOCK_THRESHOLD } from '../ledger.mjs';
 import { personalDir, passportState } from './injector.mjs';
-import { TARGET_IDS } from './targets.mjs';
+import { resolveTargetFile } from './injector.mjs';
+import { TARGET_IDS, targetById } from './targets.mjs';
 import { diagnoseAnchors } from './anchors.mjs';
 import { backupUsage } from './backups.mjs';
+import { scanTarget as scanStructTarget } from './structcheck.mjs';
 import { RULE_FILES } from './rules-content.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
@@ -307,6 +309,32 @@ function checkAnchors() {
 }
 
 
+
+function checkStructure() {
+  let report;
+  try {
+    report = scanStructTarget('wb', targetById('wb'), (t, root, rel) => resolveTargetFile(t, root, rel));
+  } catch (err) {
+    return finding('warn', '结构体检失败', `${err?.message || err}`);
+  }
+  if (report.counts.broken) {
+    const bad = report.files.filter(item => !item.ok && !item.missing && !item.skipped);
+    const detail = bad.slice(0, 4).map(item => `${item.rel}${item.issues?.[0]?.code ? `:${item.issues[0].code}` : ''}`).join('，');
+    return finding(
+      'error',
+      `有 ${report.counts.broken} 个载体落盘后解析不了`,
+      `${detail}${bad.length > 4 ? ' 等' : ''}。宿主读不回来等于没注入：先修文件或用快照回滚，再重新注入。`
+      + '（排查入口：--struct-check --target wb）',
+    );
+  }
+  return finding(
+    'info',
+    '落盘结构可解析',
+    `${report.counts.checked} 个文件按自身格式读回，${report.counts.missing} 个尚未落盘`,
+  );
+}
+
+
 function checkBackups() {
   let usage;
   try { usage = backupUsage(); } catch (err) {
@@ -314,11 +342,14 @@ function checkBackups() {
   }
   const mb = (usage.totals.bytes / 1024 / 1024).toFixed(1);
   const dirty = usage.baselines.filter(item => item.dirty).length;
-  if (usage.totals.bytes > 512 * 1024 * 1024) {
+  const quota = usage.quota || {};
+  if (quota.over) {
+    const top = (quota.largest || []).slice(0, 3).map(item => `${item.rel}(${(item.bytes / 1024 / 1024).toFixed(1)}MB)`).join('，');
     return finding(
       'warn',
-      `备份目录已占 ${mb} MB`,
-      `${usage.root}。在控制台维护区按代清理（默认每份文件保留 6 代），原始基准不动。`,
+      `备份占用 ${mb} MB，超出 ${(quota.bytes / 1024 / 1024).toFixed(0)} MB 配额`,
+      `超出 ${(quota.exceedBytes / 1024 / 1024).toFixed(1)} MB${top ? `，占用最大：${top}` : ''}。`
+      + '在控制台维护区按代或按字节清理（每份文件至少保留 1 代），原始基准不动。',
     );
   }
   return finding(
@@ -393,6 +424,7 @@ export async function runDoctor() {
     push(checkGuardConfig());
     push(checkRules());
     push(checkAnchors());
+    push(checkStructure());
     push(checkConflicts());
     push(checkBackups());
     push(await checkPort());

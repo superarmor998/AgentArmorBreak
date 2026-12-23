@@ -7,8 +7,9 @@ import { packHistory, packTransactions } from './packs.mjs';
 import { acceptanceHistory } from './acceptance.mjs';
 import { TARGET_IDS } from './targets.mjs';
 import { listSnapshots, verifyHistory as snapshotVerifyHistory } from './snapshots.mjs';
+import { structCheckHistory } from './structcheck.mjs';
 
-const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot'];
+const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot', 'struct'];
 
 function normalizedSource(value) {
   const source = String(value || 'all').toLowerCase();
@@ -87,7 +88,9 @@ function event(source, item) {
       ? `应用 ${item.appliedCount || 0} 段，${item.diffCount || 0} 处变更，${item.failedCount || 0} 段失败`
       : source === 'snapshot'
         ? `校验 ${item.checked || 0} 个快照，${item.broken || 0} 个损坏${item.mode === 'one' ? '（单点）' : ''}`
-        : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
+        : source === 'struct'
+          ? `体检 ${item.files || 0} 个文件，${item.broken || 0} 个不合格${item.codes?.length ? `（${item.codes.join('，')}）` : ''}`
+          : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
     unresolved: source === 'transaction' && item.ok === false && Array.isArray(item.failed) && item.failed.length > 0,
   };
 }
@@ -114,6 +117,10 @@ export function auditView(opts = {}) {
   if (source === 'all' || source === 'snapshot') {
     
     for (const item of snapshotVerifyHistory(200).items) entries.push(event('snapshot', item));
+  }
+  if (source === 'all' || source === 'struct') {
+    
+    for (const item of structCheckHistory(200).items) entries.push(event('struct', item));
   }
   const since = normalizedSince(opts.since);
   entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));

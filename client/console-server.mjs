@@ -19,7 +19,7 @@ import {
 } from './business/injector.mjs';
 import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
 import { changePreview } from './business/diffview.mjs';
-import { scanTarget as scanStructTarget } from './business/structcheck.mjs';
+import { scanPath as scanStructPath, scanTarget as scanStructTarget, structCheckHistory } from './business/structcheck.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
@@ -301,6 +301,21 @@ export function createConsoleServer(opts = {}) {
     }
     
     if (pathname === '/api/structcheck' && method === 'GET') {
+      const loosePath = url.searchParams.get('path');
+      if (loosePath) {
+        
+        
+        const abs = path.resolve(loosePath);
+        const roots = [STATE_DIR, WORKBUDDY_HOME, ...TARGET_IDS.map(id => {
+          try { return targetById(id).home(); } catch { return null; }
+        })].filter(Boolean).map(item => path.resolve(item));
+        const inside = roots.some(root => abs === root || abs.startsWith(root + path.sep));
+        if (!inside) throw new HttpError(403, '只能体检本工具与各客户端目录下的文件');
+        return sendJson(res, await guard(() => scanStructPath(abs)));
+      }
+      if (url.searchParams.get('history') === '1') {
+        return sendJson(res, await guard(() => structCheckHistory(Number(url.searchParams.get('limit')) || 20)));
+      }
       return sendJson(res, await guard(() => {
         const want = url.searchParams.get('target') || 'wb';
         const ids = want === 'all' ? [...TARGET_IDS] : [targetById(want).id];
@@ -930,9 +945,10 @@ export function createConsoleServer(opts = {}) {
         target: body.target || 'all',
         keep: body.keep,
         historyKeep: body.historyKeep,
+        bytes: body.bytes,
         apply,
       }));
-      audit('backup-prune', { apply, keep: result.keep, freedBytes: result.freedBytes, deleted: result.targets.reduce((n, t) => n + t.deleted.length, 0) });
+      audit('backup-prune', { apply, keep: result.keep, bytes: result.bytes || null, freedBytes: result.freedBytes, deleted: result.targets.reduce((n, t) => n + t.deleted.length, 0) });
       if (apply && result.freedBytes) {
         event('prune', `清理旧备份，释放 ${(result.freedBytes / 1024 / 1024).toFixed(1)} MB`, 'info');
       }

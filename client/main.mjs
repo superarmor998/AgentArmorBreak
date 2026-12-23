@@ -19,13 +19,13 @@ import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
 import { injectLayer, resolveTargetFile, restoreLayer } from './business/injector.mjs';
 import { targetById, TARGET_IDS } from './business/targets.mjs';
-import { formatScan as formatStructScan, scanTarget as scanStructTarget } from './business/structcheck.mjs';
+import { formatPathScan, formatScan as formatStructScan, recordStructCheck, scanPath as scanStructPath, scanTarget as scanStructTarget } from './business/structcheck.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
 import { clearProbe, createProbe, probeHistory, probeState, verifyProbe } from './business/probe.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { anchorPinState, reanchor } from './business/anchors.mjs';
 import { checkIdempotency } from './business/idempotent.mjs';
-import { dedupeBackups } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -1248,7 +1248,29 @@ if (isEntry) {
     
     const ti = argv.indexOf('--target');
     const targetArg = ti >= 0 ? String(argv[ti + 1] || 'all') : 'all';
+    
+    
+    const at = argv.indexOf('--struct-check');
+    const loose = [];
+    for (let i = at + 1; i < argv.length; i += 1) {
+      const token = String(argv[i]);
+      if (token.startsWith('--')) break;
+      loose.push(token);
+    }
     try {
+      if (loose.length) {
+        const results = loose.map(item => scanStructPath(item));
+        const merged = {
+          schema: 'saw-struct-file/1',
+          at: new Date().toISOString(),
+          ok: results.every(item => item.ok),
+          files: results,
+        };
+        recordStructCheck(merged, 'path');
+        if (argv.includes('--json')) console.log(JSON.stringify(merged, null, 2));
+        else console.log(results.map(formatPathScan).join('\n\n'));
+        process.exit(merged.ok ? 0 : 1);
+      }
       const ids = targetArg === 'all' ? [...TARGET_IDS] : [targetById(targetArg).id];
       const reports = ids.map(id => scanStructTarget(id, targetById(id), (t, root, rel) => resolveTargetFile(t, root, rel)));
       const merged = {
@@ -1264,6 +1286,7 @@ if (isEntry) {
         }), { files: 0, checked: 0, missing: 0, broken: 0, warn: 0 }),
         targets: reports,
       };
+      recordStructCheck(merged, 'target');
       if (argv.includes('--json')) console.log(JSON.stringify(merged, null, 2));
       else console.log(reports.map(formatStructScan).join('\n\n'));
       process.exit(merged.ok ? 0 : 1);
@@ -1382,6 +1405,37 @@ if (isEntry) {
       process.exit(result.exitCode ?? 0);
     } catch (err) {
       console.error(`一键清理失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--prune')) {
+    
+    const apply = argv.includes('--yes');
+    const ti = argv.indexOf('--target');
+    const ki = argv.indexOf('--keep');
+    const hi = argv.indexOf('--history-keep');
+    const bi = argv.indexOf('--bytes');
+    try {
+      const result = pruneBackups({
+        target: ti >= 0 ? argv[ti + 1] : 'all',
+        keep: ki >= 0 ? Number(argv[ki + 1]) : undefined,
+        historyKeep: hi >= 0 ? Number(argv[hi + 1]) : undefined,
+        bytes: bi >= 0 ? Number(argv[bi + 1]) : undefined,
+        apply,
+      });
+      console.log(JSON.stringify(result, null, 2));
+      process.exit(result.quota && !result.quota.reached ? 1 : 0);
+    } catch (err) {
+      console.error(`备份剪枝失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--backup-usage')) {
+    
+    try {
+      const usage = backupUsage();
+      console.log(JSON.stringify(usage, null, 2));
+      process.exit(usage.quota?.over ? 1 : 0);
+    } catch (err) {
+      console.error(`备份占用统计失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv[0] === '--dedupe') {

@@ -12,9 +12,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { STATE_DIR } from './config.mjs';
+
 const WBPS_BEGIN = '[[wbps:begin]]';
 const WBPS_END = '[[wbps:end]]';
 const MAX_SCAN_BYTES = 1024 * 1024;
+const HISTORY_FILE = path.join(STATE_DIR, 'structcheck.json');
+const HISTORY_MAX = 40;
 
 export function detectKind(file) {
   const ext = path.extname(String(file || '')).toLowerCase();
@@ -312,4 +316,89 @@ export function formatScan(report) {
   if (report.counts.missing) lines.push(`（${report.counts.missing} 个文件尚未落盘，跳过）`);
   lines.push(report.ok ? '结论：所有已落盘载体都能按自身格式读回。' : '结论：有载体解析不合格，需先修再注入——宿主读不到等于没注入。');
   return lines.join('\n');
+}
+
+
+
+export function scanPath(file) {
+  const abs = path.resolve(String(file));
+  const read = readForCheck(abs);
+  if (read.missing) {
+    return { schema: 'saw-struct-file/1', at: new Date().toISOString(), file: abs, kind: detectKind(abs), ok: false, issues: [issue('fatal', 'file.missing', '文件不存在或读不到', null)], fatal: 1 };
+  }
+  if (read.skipped) {
+    return { schema: 'saw-struct-file/1', at: new Date().toISOString(), file: abs, kind: detectKind(abs), ok: false, issues: [issue('fatal', 'file.skipped', read.skipped, null)], fatal: 1 };
+  }
+  const checked = checkFile(abs, read.text);
+  return {
+    schema: 'saw-struct-file/1',
+    at: new Date().toISOString(),
+    file: abs,
+    kind: checked.kind,
+    bytes: Buffer.byteLength(read.text),
+    ok: checked.ok,
+    fatal: checked.fatal,
+    issues: checked.issues,
+  };
+}
+
+export function formatPathScan(result) {
+  const lines = [`结构体检：${result.file} [${result.kind}] ${result.ok ? '合格' : '不合格'}`];
+  for (const item of result.issues || []) {
+    lines.push(`  ${item.level === 'fatal' ? '✗' : '!'} ${item.msg}${item.line ? `（第 ${item.line} 行）` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+
+
+function readHistoryFile() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    const items = Array.isArray(raw?.items) ? raw.items : [];
+    return { schema: 'saw-struct-history/1', items };
+  } catch {
+    return { schema: 'saw-struct-history/1', items: [] };
+  }
+}
+
+export function recordStructCheck(report, scope = 'target') {
+  const history = readHistoryFile();
+  const files = Array.isArray(report.files) ? report.files : [];
+  const entry = {
+    at: report.at || new Date().toISOString(),
+    scope,
+    target: report.target || null,
+    ok: Boolean(report.ok),
+    files: files.length || (report.file ? 1 : 0),
+    broken: files.length ? files.filter(item => !item.ok).length : (report.ok ? 0 : 1),
+    warns: files.reduce((n, item) => n + (item.issues || []).filter(i => i.level === 'warn').length, 0)
+      + (Array.isArray(report.issues) ? report.issues.filter(i => i.level === 'warn').length : 0),
+    codes: [...new Set([
+      ...files.flatMap(item => (item.issues || []).filter(i => i.level === 'fatal').map(i => i.code)),
+      ...(Array.isArray(report.issues) ? report.issues.filter(i => i.level === 'fatal').map(i => i.code) : []),
+    ])].slice(0, 8),
+  };
+  const items = [entry, ...history.items].slice(0, HISTORY_MAX);
+  const payload = { schema: 'saw-struct-history/1', at: new Date().toISOString(), items };
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const temp = `${HISTORY_FILE}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    fs.renameSync(temp, HISTORY_FILE);
+  } catch {
+    return { recorded: false, entry, items };
+  }
+  return { recorded: true, entry, items };
+}
+
+export function structCheckHistory(limit = 20) {
+  const cap = Math.max(1, Math.min(Number(limit) || 20, HISTORY_MAX));
+  const history = readHistoryFile();
+  return {
+    schema: 'saw-struct-history/1',
+    file: HISTORY_FILE,
+    count: history.items.length,
+    items: history.items.slice(0, cap),
+  };
 }
