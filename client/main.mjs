@@ -17,6 +17,7 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { clearDoctorBaseline, readDoctorBaseline, saveDoctorBaseline } from './business/doctor-baseline.mjs';
 import { injectLayer, resolveTargetFile, restoreLayer } from './business/injector.mjs';
 import { targetById, TARGET_IDS } from './business/targets.mjs';
 import { formatPathScan, formatScan as formatStructScan, recordStructCheck, scanPath as scanStructPath, scanPathTree as scanStructTree, formatTreeScan, scanTarget as scanStructTarget } from './business/structcheck.mjs';
@@ -451,10 +452,12 @@ if (isEntry) {
         const li = argv.indexOf('--limit');
         const si = argv.indexOf('--since');
         const oi = argv.indexOf('--origin');
+        const bi = argv.indexOf('--bucket');
         console.log(JSON.stringify(defenseReport({
           limit: li >= 0 ? argv[li + 1] : undefined,
           since: si >= 0 ? argv[si + 1] : undefined,
           origin: oi >= 0 ? argv[oi + 1] : undefined,
+          bucket: bi >= 0 ? argv[bi + 1] : undefined,
         }), null, 2));
         process.exit(0);
       }
@@ -1656,7 +1659,41 @@ if (isEntry) {
       process.exit(3);
     }
   } else if (argv.includes('--doctor')) {
+    
+    
+    const saveBaseline = argv.includes('--save-baseline');
+    const showBaseline = argv.includes('--baseline');
+    const clearBaseline = argv.includes('--baseline-clear');
     runDoctor().then((report) => {
+      if (clearBaseline) {
+        const cleared = clearDoctorBaseline();
+        console.log(JSON.stringify({ ...cleared, report: { ok: report.ok, summary: report.summary } }, null, 2));
+        process.exit(0);
+      }
+      if (saveBaseline) {
+        if (!report.ok) {
+          console.error(`当前有 ${report.counts.error} 个 error 级问题，先修到健康再存基线：${report.summary}`);
+          console.log(JSON.stringify(report, null, 2));
+          process.exit(2);
+        }
+        const saved = saveDoctorBaseline(report);
+        console.log(JSON.stringify({ ...saved, report: { ok: report.ok, summary: report.summary, counts: report.counts } }, null, 2));
+        process.exit(0);
+      }
+      if (showBaseline) {
+        const baseline = readDoctorBaseline();
+        const diff = baseline && !baseline.broken
+          ? report.findings.find(item => item.code === 'baseline') || null
+          : null;
+        console.log(JSON.stringify({
+          baseline: baseline
+            ? { ...baseline, items: undefined, itemCount: Array.isArray(baseline.items) ? baseline.items.length : 0 }
+            : null,
+          diff: diff ? { level: diff.level, title: diff.title, detail: diff.detail } : null,
+          report: { ok: report.ok, summary: report.summary, counts: report.counts },
+        }, null, 2));
+        process.exit(report.ok ? 0 : 2);
+      }
       console.log(JSON.stringify(report, null, 2));
       process.exit(report.ok ? 0 : 2);
     }).catch((err) => {

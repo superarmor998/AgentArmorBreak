@@ -595,6 +595,27 @@
   }
 
   
+  
+  function bucketForWindow(window) {
+    const match = /^(\d+)([mhd])$/i.exec(String(window || '').trim());
+    if (!match) return '1h';
+    const unit = { m: 'm', h: 'h', d: 'd' }[match[2].toLowerCase()];
+    const size = Number(match[1]);
+    const minutes = unit === 'm' ? size : unit === 'h' ? size * 60 : size * 1440;
+    if (minutes <= 60) return '5m';
+    if (minutes <= 60 * 12) return '1h';
+    if (minutes <= 60 * 48) return '3h';
+    return '12h';
+  }
+
+  function trendLine(report) {
+    const buckets = report.buckets || [];
+    if (!buckets.length) return '';
+    const tail = buckets.slice(-24);
+    const cells = tail.map(item => (item.total ? (item.block ? `${item.total}!` : item.ask ? `${item.total}?` : String(item.total)) : '·'));
+    return `趋势 ${report.bucket.width}/桶（最近 ${tail.length} 桶，! 含阻断，? 含询问）：${cells.join(' ')}`;
+  }
+
   async function maintDefenseReport() {
     setBusy($('maint-defense-report'), true);
     try {
@@ -606,7 +627,10 @@
       });
       if (window === null) return;
       const payload = { action: 'report', limit: 5 };
-      if (window) payload.since = window.trim();
+      if (window) {
+        payload.since = window.trim();
+        payload.bucket = bucketForWindow(window);
+      }
       const report = await post('/defense', payload);
       const decisions = report.decisions || {};
       const topRules = (report.rules || []).slice(0, 3).map(item => `${item.id}×${item.count}`).join('，');
@@ -614,12 +638,72 @@
       const scope = report.filters?.since && report.filters.since !== 'all'
         ? `窗口内 ${report.count} 条`
         : `台账 ${report.ledger?.total || 0}/${report.ledger?.max || 0} 条`;
+      const trend = trendLine(report);
       maintOut(`防守${scope}：放行 ${decisions.allow || 0}，询问 ${decisions.ask || 0}，阻断 ${decisions.block || 0}`
         + `${report.truncatedScans ? `；截断升档 ${report.truncatedScans} 次` : ''}`
         + `${topRules ? `；高频规则 ${topRules}` : '；暂无规则命中'}`
-        + `${recent ? `；最近 ${recent}` : ''}。`);
+        + `${recent ? `；最近 ${recent}` : ''}${trend ? `\n${trend}` : ''}。`);
     } finally {
       setBusy($('maint-defense-report'), false);
+    }
+  }
+
+  
+  
+  async function maintDoctorBaseline() {
+    setBusy($('maint-doctor-baseline'), true);
+    try {
+      const info = await api('/doctor?baseline=1');
+      const baseline = info.baseline;
+      const lines = [];
+      if (!baseline) lines.push('尚无健康基线：存一次之后，每次诊断只报「比基线多了/差了哪几项」。');
+      else if (baseline.broken) lines.push(`基线记录损坏（${baseline.reason || '未知'}），建议用当前状态重存。`);
+      else {
+        lines.push(`基线：${fmtDateTime(baseline.at)} 存，v${baseline.version || '?'}，${baseline.items} 项，`
+          + `状态目录 ${baseline.binding?.stateDir || '—'}`);
+      }
+      if (info.diff) lines.push(`${info.diff.title}：${info.diff.detail}`);
+      if (!info.report.ok) {
+        lines.push(`当前有 ${info.report.counts?.error || 0} 个问题（${info.report.summary}），修好再存基线。`);
+        maintOut(lines.join('\n'));
+        return;
+      }
+      maintOut(lines.join('\n'));
+      const ok = await confirmDialog({
+        title: '用当前状态覆盖基线？',
+        message: `${info.report.summary}，${info.report.counts?.info || 0} 项正常 / ${info.report.counts?.warn || 0} 项提示。`
+          + '基线会绑定当前状态目录与机器，换机器或换安装后需要重存。',
+        confirmText: '存基线',
+      });
+      if (!ok) return;
+      const saved = await post('/doctor/baseline', {});
+      maintOut(`${lines.join('\n')}\n已存基线：${saved.items} 项，${fmtDateTime(saved.at)}。`);
+    } finally {
+      setBusy($('maint-doctor-baseline'), false);
+    }
+  }
+
+  
+  async function maintHousekeepingHistory() {
+    setBusy($('maint-hk-history'), true);
+    try {
+      const history = await api('/housekeeping/history?limit=10');
+      if (!history.count) {
+        maintOut('维护记录为空：还没有实际删过备份（演练不计入）。');
+        return;
+      }
+      const lines = [`维护记录 ${history.count}/${history.max} 条（只记实际落盘的清理与去重）`];
+      for (const item of history.items || []) {
+        const mode = item.action === 'dedupe'
+          ? '去重合并'
+          : `按${item.mode === 'quota' ? '配额' : item.mode === 'bytes' ? '字节' : '代数'}清理`;
+        lines.push(`${fmtDateTime(item.at)} · ${mode} · 删 ${item.deleted || 0} 项 / 释放 ${((item.freedBytes || 0) / 1024 / 1024).toFixed(1)} MB`
+          + `${item.failed ? ` · ${item.failed} 项失败` : ''}`
+          + `${item.quotaReached === false ? ' · 未压到配额内' : ''}`);
+      }
+      maintOut(lines.join('\n'));
+    } finally {
+      setBusy($('maint-hk-history'), false);
     }
   }
 
@@ -2637,6 +2721,7 @@
       ['maint-prune', maintPrune],
       ['maint-anchors', maintAnchors],
       ['maint-residue', maintResidue],
+      ['maint-hk-history', maintHousekeepingHistory],
       ['maint-pause', maintPause],
       ['maint-resume', maintResume],
       ['maint-boost-on', () => maintBoost(true)],
@@ -2658,6 +2743,7 @@
       ['maint-defense', maintDefense],
       ['maint-defense-report', maintDefenseReport],
       ['maint-snapshot-verify', maintSnapshotVerify],
+      ['maint-doctor-baseline', maintDoctorBaseline],
       ['maint-config-template', maintConfigTemplate],
       ['maint-config-history', maintConfigHistory],
       ['maint-audit', maintAudit],

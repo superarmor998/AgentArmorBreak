@@ -356,10 +356,78 @@ function ledgerOrigin(value) {
 
 
 
+
+
+const BUCKET_MIN = 60 * 1000;
+const BUCKET_MAX = 7 * 24 * 60 * 60 * 1000;
+const BUCKET_CAP = 240;
+const DECISION_KEYS = ['allow', 'ask', 'block'];
+
+function ledgerBucket(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw === 'all' || raw === '0') return 0;
+  const rel = /^(\d+)([mhd])$/i.exec(raw);
+  if (!rel) throw new Error('趋势分桶只接受 30m / 1h / 6h / 1d 这类写法');
+  const unit = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 }[rel[2].toLowerCase()];
+  const ms = Number(rel[1]) * unit;
+  if (!Number.isFinite(ms) || ms < BUCKET_MIN || ms > BUCKET_MAX) throw new Error('趋势分桶宽度需在 1m 到 7d 之间');
+  return ms;
+}
+
+function bucketLabel(ms) {
+  if (ms % (24 * 60 * 60 * 1000) === 0) return `${ms / (24 * 60 * 60 * 1000)}d`;
+  if (ms % (60 * 60 * 1000) === 0) return `${ms / (60 * 60 * 1000)}h`;
+  return `${Math.round(ms / 60000)}m`;
+}
+
+
+
+function buildBuckets(entries, width, since) {
+  if (!width) return { buckets: [], width: 0, truncated: false };
+  const timed = entries
+    .map(entry => ({ entry, at: entry.at ? new Date(entry.at).getTime() : NaN }))
+    .filter(item => Number.isFinite(item.at));
+  if (!timed.length) return { buckets: [], width, widthLabel: bucketLabel(width), truncated: false };
+  const start = since ? since.getTime() : Math.min(...timed.map(item => item.at));
+  const now = Date.now();
+  let used = width;
+  let begin = Math.floor(start / used) * used;
+  let span = Math.floor((now - begin) / used) + 1;
+  while (span > BUCKET_CAP) {
+    used *= 2;
+    begin = Math.floor(start / used) * used;
+    span = Math.floor((now - begin) / used) + 1;
+  }
+  const buckets = [];
+  for (let index = 0; index < span; index += 1) {
+    buckets.push({
+      start: new Date(begin + index * used).toISOString(),
+      width: bucketLabel(used),
+      total: 0,
+      allow: 0,
+      ask: 0,
+      block: 0,
+    });
+  }
+  let overflow = 0;
+  for (const item of timed) {
+    const index = Math.floor((item.at - begin) / used);
+    if (index < 0 || index >= buckets.length) { overflow += 1; continue; }
+    const slot = buckets[index];
+    const decision = DECISION_KEYS.includes(String(item.entry.decision)) ? String(item.entry.decision) : 'allow';
+    slot[decision] += 1;
+    slot.total += 1;
+  }
+  return { buckets, width: used, widthLabel: bucketLabel(used), overflow, truncated: overflow > 0 };
+}
+
+
+
 export function defenseReport(opts = {}) {
   const limit = ledgerLimit(opts.limit);
   const since = ledgerSince(opts.since);
   const originFilter = ledgerOrigin(opts.origin);
+  const width = ledgerBucket(opts.bucket);
   const all = readLedger();
   const entries = all.filter(entry => {
     if (originFilter && String(entry.origin || 'api').toLowerCase() !== originFilter) return false;
@@ -391,12 +459,14 @@ export function defenseReport(opts = {}) {
   const rank = map => [...map.entries()]
     .map(([id, count]) => ({ id, count }))
     .sort((a, b) => b.count - a.count || String(a.id).localeCompare(String(b.id)));
+  const trend = buildBuckets(entries, width, since);
   return {
     at: new Date().toISOString(),
     count: entries.length,
     filters: {
       since: since ? since.toISOString() : 'all',
       origin: originFilter || 'all',
+      bucket: trend.widthLabel || 'all',
       matched: entries.length,
       ledgerTotal: all.length,
     },
@@ -405,6 +475,8 @@ export function defenseReport(opts = {}) {
     actions,
     rules: rank(rules),
     origins: rank(origins),
+    buckets: trend.buckets,
+    bucket: trend.width ? { width: trend.widthLabel, count: trend.buckets.length, overflow: trend.overflow || 0 } : null,
     truncatedScans,
     escalatedScans,
     bytes,

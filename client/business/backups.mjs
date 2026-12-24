@@ -23,6 +23,48 @@ const DEFAULT_QUOTA_MB = 256;
 
 
 
+const HOUSEKEEPING = path.join(STATE_DIR, 'housekeeping-history.json');
+const HOUSEKEEPING_MAX = 40;
+
+function readHousekeeping() {
+  let raw;
+  try { raw = fs.readFileSync(HOUSEKEEPING, 'utf8'); } catch { return []; }
+  try {
+    const doc = JSON.parse(raw);
+    return Array.isArray(doc?.items) ? doc.items.filter(item => item && typeof item === 'object') : [];
+  } catch { return []; }
+}
+
+function writeHousekeeping(items) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const body = `${JSON.stringify({ schema: 'saw-housekeeping/1', max: HOUSEKEEPING_MAX, items: items.slice(0, HOUSEKEEPING_MAX) }, null, 2)}\n`;
+    const temp = `${HOUSEKEEPING}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, HOUSEKEEPING);
+  } catch { }
+}
+
+function recordHousekeeping(record) {
+  const items = [record, ...readHousekeeping()].slice(0, HOUSEKEEPING_MAX);
+  writeHousekeeping(items);
+  return record;
+}
+
+export function housekeepingHistory(limit = 20) {
+  const all = readHousekeeping();
+  const capped = Math.max(1, Math.min(Number(limit) || 20, HOUSEKEEPING_MAX));
+  return {
+    file: HOUSEKEEPING,
+    max: HOUSEKEEPING_MAX,
+    count: all.length,
+    items: all.slice(0, capped),
+  };
+}
+
+
+
+
 export function backupQuota(value) {
   const from = (raw, source) => {
     const mb = Number(raw);
@@ -254,12 +296,27 @@ export function dedupeBackups(opts = {}) {
     results.push({ target: id, mergedGroups, removed, failed, freedBytes });
   }
 
+  const removed = results.reduce((n, item) => n + item.removed.length, 0);
+  const failed = results.reduce((n, item) => n + item.failed.length, 0);
+  const freedBytes = results.reduce((sum, item) => sum + item.freedBytes, 0);
+  if (apply && removed) {
+    recordHousekeeping({
+      at: new Date().toISOString(),
+      action: 'dedupe',
+      mode: 'content-sha',
+      deleted: removed,
+      failed,
+      freedBytes,
+      targets: results.map(item => item.target),
+    });
+  }
   return {
     apply,
     at: new Date().toISOString(),
     targets: results,
-    removed: results.reduce((n, item) => n + item.removed.length, 0),
-    freedBytes: results.reduce((sum, item) => sum + item.freedBytes, 0),
+    removed,
+    failed,
+    freedBytes,
     hint: apply ? '' : '演练结果：确认无误后用 apply=true 再调一次。',
   };
 }
@@ -376,15 +433,39 @@ export function pruneBackups(opts = {}) {
 
   const before = results.reduce((sum, item) => sum + (item.quota?.before || 0), 0);
   const after = results.reduce((sum, item) => sum + (item.quota?.after || 0), 0);
+  const deleted = results.reduce((n, item) => n + item.deleted.length, 0);
+  const failed = results.reduce((n, item) => n + item.failed.length, 0);
+  const freedBytes = results.reduce((sum, item) => sum + item.freedBytes, 0);
+  const quota = targetBytes ? { bytes: targetBytes, before, after, reached: after <= targetBytes } : null;
+  const mode = targetBytes ? (opts.quota === true ? 'quota' : 'bytes') : 'generation';
+  
+  if (apply && deleted) {
+    recordHousekeeping({
+      at: new Date().toISOString(),
+      action: 'prune',
+      mode,
+      keep,
+      historyKeep,
+      bytes: targetBytes || null,
+      deleted,
+      failed,
+      freedBytes,
+      quotaReached: quota ? quota.reached : null,
+      targets: results.map(item => item.target),
+    });
+  }
   return {
     apply,
     keep,
     historyKeep,
     bytes: targetBytes || null,
     at: new Date().toISOString(),
+    mode,
     targets: results,
-    freedBytes: results.reduce((sum, item) => sum + item.freedBytes, 0),
-    quota: targetBytes ? { bytes: targetBytes, before, after, reached: after <= targetBytes } : null,
+    deleted,
+    failed,
+    freedBytes,
+    quota,
     hint: apply ? '' : '演练结果：确认无误后用 apply=true 再调一次。',
   };
 }

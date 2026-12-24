@@ -207,7 +207,7 @@ export function normalizeGatewaySection(input) {
       const rule = normalizeRule(raw);
       if (seen.has(rule.id)) throw new Error(`gateway.routing 含重复 id：${rule.id}`);
       seen.add(rule.id);
-
+      
       const at = typeof raw?.at === 'string' && !Number.isNaN(new Date(raw.at).getTime()) ? new Date(raw.at).toISOString() : null;
       return at ? { ...rule, at } : { id: rule.id, match: rule.match, mode: rule.mode, persona: rule.persona, note: rule.note };
     });

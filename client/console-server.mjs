@@ -24,7 +24,7 @@ import { hostVersionAll, hostVersionHistory, probeHostVersion } from './business
 import { journalState, journalHistory } from './business/journal.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
-import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota, housekeepingHistory } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
@@ -90,6 +90,7 @@ import { configExport, configImport, configHistory, configLast } from './busines
 import { auditView } from './business/audit.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
+import { clearDoctorBaseline, readDoctorBaseline, saveDoctorBaseline } from './business/doctor-baseline.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
 import { isLevel, levelState, setLevel, LEVELS } from './business/mode.mjs';
 import { BUILTIN_MANIFEST } from './attest.mjs';
@@ -426,7 +427,7 @@ export function createConsoleServer(opts = {}) {
       if (body.action === 'intel') return sendJson(res, intelReport());
       if (body.action === 'report') {
         try {
-          return sendJson(res, defenseReport({ limit: body.limit, since: body.since, origin: body.origin }));
+          return sendJson(res, defenseReport({ limit: body.limit, since: body.since, origin: body.origin, bucket: body.bucket }));
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_LIMIT');
         }
@@ -936,6 +937,9 @@ export function createConsoleServer(opts = {}) {
     if (pathname === '/api/housekeeping/backups' && method === 'GET') {
       return sendJson(res, await guard(() => backupUsage()));
     }
+    if (pathname === '/api/housekeeping/history' && method === 'GET') {
+      return sendJson(res, housekeepingHistory(Number(url.searchParams.get('limit')) || 20));
+    }
     if (pathname === '/api/housekeeping/quota' && method === 'GET') {
       return sendJson(res, backupQuota());
     }
@@ -1085,7 +1089,43 @@ export function createConsoleServer(opts = {}) {
       const body = await readJson(req).catch(() => ({}));
       return sendJson(res, selfCheck(body.target || url.searchParams.get('target') || 'wb'));
     }
-    if (pathname === '/api/doctor' && method === 'GET') return sendJson(res, await runDoctor());
+    if (pathname === '/api/doctor' && method === 'GET') {
+      const report = await runDoctor();
+      
+      if (url.searchParams.get('baseline') === '1') {
+        const baseline = readDoctorBaseline();
+        const diff = report.findings.find(item => item.code === 'baseline') || null;
+        return sendJson(res, {
+          baseline: baseline
+            ? {
+              file: baseline.file,
+              broken: Boolean(baseline.broken),
+              reason: baseline.reason || null,
+              at: baseline.at || null,
+              version: baseline.version || null,
+              items: Array.isArray(baseline.items) ? baseline.items.length : 0,
+              binding: baseline.binding || null,
+            }
+            : null,
+          diff: diff ? { level: diff.level, title: diff.title, detail: diff.detail } : null,
+          report: { ok: report.ok, summary: report.summary, counts: report.counts },
+        });
+      }
+      return sendJson(res, report);
+    }
+    if (pathname === '/api/doctor/baseline' && method === 'POST') {
+      
+      const report = await runDoctor();
+      if (!report.ok) {
+        return sendJson(res, { saved: false, reason: 'unhealthy', summary: report.summary, counts: report.counts }, 409);
+      }
+      const saved = saveDoctorBaseline(report);
+      return sendJson(res, { ...saved, summary: report.summary, counts: report.counts });
+    }
+    if (pathname === '/api/doctor/baseline' && method === 'DELETE') {
+      const cleared = clearDoctorBaseline();
+      return sendJson(res, cleared);
+    }
     if (pathname === '/api/guard' && method === 'GET') return sendJson(res, guardStatus());
     if (pathname === '/api/integrity' && method === 'GET') {
       

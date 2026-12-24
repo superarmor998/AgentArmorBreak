@@ -34,14 +34,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.44.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.44.0/AgentArmorBreak-v1.44.0.exe) |
-| 体积 | 102,988,960 字节（98.2 MB） |
-| SHA-256 | `d57ecf468742b326e33c2c88b777f4566d5a96de79b2ad3069e1d09673b37b6a` |
+| 文件 | [`AgentArmorBreak-v1.45.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.0/AgentArmorBreak-v1.45.0.exe) |
+| 体积 | 96,190,112 字节（91.7 MB） |
+| SHA-256 | `7b7e4702486133b67beb8ba4acdff4ad0453b08ac36c0bfb97ff74e7b2985918` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.44.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.45.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -284,6 +284,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
 | 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、机器指纹、状态平面、时钟、守卫、注入状态与端口占用 |
+| 🧭 **健康基线** | `--doctor --save-baseline` 把一次全绿的诊断钉成参照（有 error 拒存），绑定状态目录、运行时与机器码；之后每次诊断多一条「比基线新增/好转/消失哪几项」，`--doctor --baseline` 只看增量，`--doctor --baseline-clear` 清掉。换安装或换机器后自动判为「比不上的基线」而不硬比 |
 | 🔍 **脱敏报告** | `--diagnose` 导出可直接发给客服的诊断报告，不含密钥、令牌与原始锚点摘要 |
 | 📊 **回复质量判定** | 对回复做结构化打分，输出可复查的判定依据 |
 | 🧹 **自检与隔离** | 各层文件存在性与特征核对；扫描外部配置覆盖项，支持隔离与还原 |
@@ -318,6 +319,8 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧹 **一键清理** | `--cleanup [--target 目标] [--kinds residue,backups,snapshots,secrets] [--keep N] [--yes]`：把残留清扫、备份裁剪、快照清理、密钥隔离串成一个入口，默认全程演练，子项独立失败不阻断其余，最后给一张总表 |
 | 🧾 **写入日志历史** | 每个文件动之前先记「准备写成哪个哈希」、写完复核再擦；批量写一半中断可在 `--recover` 里按快照复原。收尾结论落环形档案（40 条），`--audit --source journal` 与 `/api/journal?history=1` 可回查「哪一批没写完、谁中断的」 |
 | 📊 **防御台账筛选** | `--defense report --since 24h --origin api` 按时间窗与来源（`cli` / `api` / `scan`）筛台账，返回命中 `count` 与生效的 `filters`，不用自己翻 JSON |
+| 📈 **防守趋势分桶** | `--defense report --since 24h --bucket 1h` 在筛选结果上按 1m–7d 的桶宽切时间轴，每桶给 `allow/ask/block` 与总数（空桶照样输出，缺口本身是信息），控制台「防守统计」直接画成一行趋势 |
+| 🧾 **维护台账** | 真正落盘删过备份的操作（按配额/按字节/按代数裁剪、内容去重）留一条环形记录（40 条）：删了几项、放了多少、有没有压到配额内。演练不记账，`--audit --source housekeeping` 与 `/api/housekeeping/history` 可回查 |
 | 💾 **备份配额设置** | 配额优先级 入参 > `SAW_BACKUP_QUOTA_MB` > `STATE_DIR/settings.json` > 默认 256 MB；`--backup-quota [MB\|--reset]` 或控制台「备份配额」白名单原子写入，`--prune --quota` 按配额裁到线下（每文件至少留最新 1 代） |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |
 

@@ -28,11 +28,20 @@ import { scanTarget as scanStructTarget } from './structcheck.mjs';
 import { probeHostVersion, hostVersionHistory } from './hostversion.mjs';
 import { journalState } from './journal.mjs';
 import { disabledLayers } from './layers.mjs';
+import { compareDoctorBaseline } from './doctor-baseline.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
 
 function finding(level, title, detail) {
-  return { level, title, detail: String(detail || '') };
+  return { level, title, detail: String(detail || ''), code: null };
+}
+
+
+
+
+function coded(code, f) {
+  if (f && !f.code) f.code = code;
+  return f;
 }
 
 
@@ -233,10 +242,9 @@ function checkRules() {
 }
 
 
-function checkFingerprint() {
-  let fp;
-  try { fp = fingerprint(); } catch (err) {
-    return finding('error', '机器指纹读取失败', `${err?.message || err}。状态签名密钥无法派生，守卫会失去本机性。`);
+function checkFingerprint(fp) {
+  if (!fp) {
+    return finding('error', '机器指纹读取失败', '指纹读取抛出异常，状态签名密钥无法派生，守卫会失去本机性。');
   }
   if (!fp.anchors || !Object.keys(fp.anchors).length) {
     return finding('error', '机器指纹没有任何锚点', '读不到 SMBIOS 与系统标识，状态密钥退化为常量级，本机性保护完全失效。');
@@ -455,30 +463,100 @@ function checkPort() {
   });
 }
 
+
+
+function checkBaseline(report, findings) {
+  
+  const view = {
+    stateDir: report.stateDir,
+    runtime: report.runtime,
+    machineCode: report.machineCode,
+    findings,
+  };
+  let diff;
+  try { diff = compareDoctorBaseline(view); } catch (err) {
+    return finding('warn', '基线对比失败', `${err?.message || err}`);
+  }
+  if (!diff) return finding('info', '尚无健康基线', '首次把诊断结果存成基线后，之后每次诊断只报增量（--doctor --save-baseline）。');
+  if (diff.state === 'broken') {
+    return finding(
+      'warn',
+      '健康基线记录损坏',
+      `${diff.file} 读不回来（${diff.reason || '未知'}）。基线文件被外部改过或写坏了，重存一次即可。`,
+    );
+  }
+  if (diff.state === 'foreign') {
+    return finding(
+      'warn',
+      '基线来自另一份安装或另一台机器',
+      `比不上的字段：${diff.bindingDiff.join('，')}。不同安装/不同机器的「正常」不是同一件事，`
+      + `在当前环境重存一次基线再比对。`,
+    );
+  }
+  const bad = [...diff.added.filter(item => item.level !== 'info'), ...diff.worsened];
+  const good = [...diff.improved, ...diff.fixed];
+  const nameOf = list => list.slice(0, 3).map(item => item.title).join('，') + (list.length > 3 ? ' 等' : '');
+  if (bad.length) {
+    const detail = nameOf(bad);
+    return finding(
+      'warn',
+      `较基线新增 ${bad.length} 项异常`,
+      `${detail}。基线存于 ${diff.baselineAt ? new Date(diff.baselineAt).toISOString() : '未知时间'}`
+      + `（${diff.baselineVersion || '未知版本'}）。${good.length ? `另有 ${good.length} 项好转。` : ''}`
+      + '确认是本机变化而不是环境换了之后，用 --doctor --save-baseline 重存。',
+    );
+  }
+  if (good.length) {
+    return finding('info', `较基线少 ${good.length} 项提示`, `${nameOf(good)}。基线已过期，可重存一次。`);
+  }
+  return finding('info', '与健康基线一致', `${diff.same} 项检查级别未变（基线 ${diff.baselineAt ? new Date(diff.baselineAt).toISOString() : '未知时间'}）。`);
+}
+
 export async function runDoctor() {
   const findings = [];
-  const push = (f) => { if (f) findings.push(f); };
+  const push = (code, f) => { if (f) findings.push(coded(code, f)); };
+
+  let fp = null;
+  try { fp = fingerprint(); } catch { fp = null; }
 
   try {
-    push(checkStateWritable());
-    push(checkWritePersists());
-    push(checkTokenPerm());
-    push(checkManifest());
-    push(checkFingerprint());
-    push(checkLedger());
-    push(checkClock());
-    push(checkLock());
-    push(checkGuardConfig());
-    push(checkRules());
-    push(checkAnchors());
-    push(checkStructure());
-    push(checkConflicts());
-    push(checkJournal());
-    push(checkHostVersion());
-    push(checkBackups());
-    push(await checkPort());
+    push('state-writable', checkStateWritable());
+    push('state-persist', checkWritePersists());
+    push('token-perm', checkTokenPerm());
+    push('manifest', checkManifest());
+    push('fingerprint', checkFingerprint(fp));
+    push('ledger', checkLedger());
+    push('clock', checkClock());
+    push('lock', checkLock());
+    push('guard-config', checkGuardConfig());
+    push('rules', checkRules());
+    push('anchors', checkAnchors());
+    push('structure', checkStructure());
+    push('conflicts', checkConflicts());
+    push('journal', checkJournal());
+    push('host-version', checkHostVersion());
+    push('backups', checkBackups());
+    push('port', await checkPort());
   } catch (err) {
-    push(finding('error', '诊断自己挂了', String(err?.message || err)));
+    push('self', finding('error', '诊断自己挂了', String(err?.message || err)));
+  }
+
+  const report = {
+    ok: false,
+    summary: '',
+    version: VERSION,
+    runtime: IS_SEA ? 'sea' : 'source',
+    manifestRoot: manifestRoot(),
+    stateDir: STATE_DIR,
+    machineCode: fp ? String(fp.machineCode || '') : '',
+    at: new Date().toISOString(),
+    counts: { error: 0, warn: 0, info: 0 },
+  };
+
+  try {
+    push('baseline', checkBaseline(report, findings));
+  } catch (err) {
+    push('baseline', finding('warn', '基线对比失败', String(err?.message || err)));
   }
 
   const errors = findings.filter((f) => f.level === 'error');
@@ -489,13 +567,9 @@ export async function runDoctor() {
     : `发现 ${errors.length} 个问题${warns.length ? `、${warns.length} 项提示` : ''}`;
 
   return {
+    ...report,
     ok,
     summary,
-    version: VERSION,
-    runtime: IS_SEA ? 'sea' : 'source',
-    manifestRoot: manifestRoot(),
-    stateDir: STATE_DIR,
-    at: new Date().toISOString(),
     counts: { error: errors.length, warn: warns.length, info: findings.length - errors.length - warns.length },
     findings,
   };
