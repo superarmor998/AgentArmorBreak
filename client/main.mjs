@@ -47,7 +47,9 @@ import { budgetAll, budgetReport, fitContent } from './business/budget.mjs';
 import { hostStatus, hostStatusAll } from './business/hoststatus.mjs';
 import { createSnapshot, listSnapshots, rollbackSnapshot, verifyHistory, verifySnapshot, verifySnapshots } from './business/snapshots.mjs';
 import {
-  MODES, gatewayConfig, previewRewrite, setGatewayMode,
+  MODES, addGatewayRoute, applyGatewayRequest, applyGatewayResponse, clearGatewayEvents, clearGatewayRoutes,
+  gatewayConfig, gatewayEvents, previewRewrite, removeGatewayRoute, selectGatewayPolicy, setGatewayMode,
+  setGatewayResponse,
 } from './business/gateway.mjs';
 import {
   POLICIES, defenseConfig, defenseLedgerClear, defenseReport, intelReport, normalizeForScan,
@@ -487,9 +489,38 @@ if (isEntry) {
   } else if (argv[0] === '--gateway') {
     
     const sub = argv[1];
+    const value = (flag) => {
+      const at = argv.indexOf(flag);
+      return at >= 0 && at + 1 < argv.length ? argv[at + 1] : undefined;
+    };
+    const flagValue = (flag, label) => {
+      const raw = String(value(flag) ?? '').toLowerCase();
+      if (raw === 'on' || raw === 'true' || raw === '1') return true;
+      if (raw === 'off' || raw === 'false' || raw === '0') return false;
+      throw new Error(`${label} 只接受 on / off`);
+    };
+    const readJsonFile = (flag) => {
+      const file = value(flag);
+      if (!file) throw new Error(`缺少 ${flag} <JSON 文件>`);
+      try {
+        return JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+      } catch (error) {
+        throw new Error(`读取 ${flag} 失败：${error?.message || error}`);
+      }
+    };
+    const routeMeta = () => ({
+      agent: value('--agent'),
+      provider: value('--provider'),
+      model: value('--model'),
+      routeGroup: value('--route-group'),
+    });
     try {
       if (!sub || sub === 'show') {
         console.log(JSON.stringify(gatewayConfig(), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'routes') {
+        console.log(JSON.stringify({ rules: gatewayConfig().routing }, null, 2));
         process.exit(0);
       }
       if (sub === 'mode') {
@@ -497,6 +528,60 @@ if (isEntry) {
         if (!MODES.includes(mode)) throw new Error(`未知模式：${mode}（可选 ${MODES.join(' / ')}）`);
         const pi = argv.indexOf('--persona');
         console.log(JSON.stringify(setGatewayMode(mode, pi >= 0 ? argv[pi + 1] : undefined), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'route') {
+        const action = argv[2];
+        if (action === 'list') {
+          console.log(JSON.stringify({ rules: gatewayConfig().routing }, null, 2));
+          process.exit(0);
+        }
+        if (action === 'add') {
+          const id = argv[3];
+          if (!id) throw new Error('用法：--gateway route add <id> --match \'{"agent":"dsh"}\' --mode replace [--persona default] [--note 说明]');
+          let match;
+          try {
+            match = JSON.parse(value('--match') || '');
+          } catch {
+            throw new Error('--match 必须是 JSON 对象，例如 \'{"agent":"dsh","model":"deepseek*"}\'');
+          }
+          const mode = value('--mode');
+          if (!mode) throw new Error('route add 需要 --mode <off|strict|replace|append>');
+          console.log(JSON.stringify(addGatewayRoute({
+            id,
+            match,
+            mode,
+            persona: value('--persona'),
+            note: value('--note'),
+          }), null, 2));
+          process.exit(0);
+        }
+        if (action === 'remove') {
+          if (!argv[3]) throw new Error('用法：--gateway route remove <id>');
+          console.log(JSON.stringify(removeGatewayRoute(argv[3]), null, 2));
+          process.exit(0);
+        }
+        if (action === 'clear') {
+          console.log(JSON.stringify(clearGatewayRoutes(), null, 2));
+          process.exit(0);
+        }
+        throw new Error('用法：--gateway route <add|remove|clear|list>');
+      }
+      if (sub === 'response') {
+        const stripRaw = value('--strip-think');
+        const refusalRaw = value('--refusal-watch');
+        if (stripRaw === undefined && refusalRaw === undefined) {
+          console.log(JSON.stringify({ response: gatewayConfig().response }, null, 2));
+          process.exit(0);
+        }
+        const patch = {};
+        if (stripRaw !== undefined) patch.stripThink = flagValue('--strip-think', '--strip-think');
+        if (refusalRaw !== undefined) patch.refusalWatch = flagValue('--refusal-watch', '--refusal-watch');
+        console.log(JSON.stringify(setGatewayResponse(patch), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'select') {
+        console.log(JSON.stringify(selectGatewayPolicy(routeMeta()), null, 2));
         process.exit(0);
       }
       if (sub === 'rewrite') {
@@ -511,7 +596,31 @@ if (isEntry) {
         }), null, 2));
         process.exit(0);
       }
-      throw new Error(`未知子命令：${sub}`);
+      if (sub === 'apply') {
+        const body = readJsonFile('--in');
+        console.log(JSON.stringify(applyGatewayRequest(body, {
+          shape: value('--shape') || 'auto',
+          meta: routeMeta(),
+        }), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'respond') {
+        const body = readJsonFile('--in');
+        console.log(JSON.stringify(applyGatewayResponse(body, {
+          meta: routeMeta(),
+          record: !argv.includes('--no-record'),
+        }), null, 2));
+        process.exit(0);
+      }
+      if (sub === 'events') {
+        if (argv.includes('--clear')) {
+          console.log(JSON.stringify(clearGatewayEvents(), null, 2));
+          process.exit(0);
+        }
+        console.log(JSON.stringify(gatewayEvents(value('--limit')), null, 2));
+        process.exit(0);
+      }
+      throw new Error(`未知子命令：${sub}（show / mode / routes / route / response / select / rewrite / apply / respond / events）`);
     } catch (err) {
       console.error(`网关操作失败：${err?.message || err}`);
       process.exit(3);

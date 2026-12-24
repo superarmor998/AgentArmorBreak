@@ -20,7 +20,7 @@ import { pauseStateSnapshot, pausesRestore } from './pause-state.mjs';
 import { boostStateSnapshot, boostRestore } from './boost.mjs';
 import { mirrorStateSnapshot, mirrorRestore } from './mirror.mjs';
 import { accountsStateSnapshot, accountsRestore } from './accounts.mjs';
-import { gatewayStateSnapshot, gatewayRestore, MODES } from './gateway.mjs';
+import { gatewayStateSnapshot, gatewayRestore, normalizeGatewaySection } from './gateway.mjs';
 import { identityStateSnapshot, identityRestore, WASH_MODES } from './identity.mjs';
 import { priorityStateSnapshot, priorityRestore } from './priority.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
@@ -327,10 +327,7 @@ function validateSections(sections) {
     out.accounts = { wb: { exclude: exclude.sort() } };
   }
   if (sections.gateway !== undefined) {
-    const g = sections.gateway;
-    if (!g || typeof g !== 'object' || Array.isArray(g)) throw new Error('gateway 段必须是对象');
-    if (!MODES.includes(g.mode)) throw new Error(`gateway.mode 非法（可选 ${MODES.join(' / ')}）`);
-    out.gateway = { mode: g.mode, persona: typeof g.persona === 'string' && g.persona.trim() ? g.persona.trim().slice(0, 200) : 'default' };
+    out.gateway = normalizeGatewaySection(sections.gateway);
   }
   if (sections.identity !== undefined) {
     const idn = sections.identity;
@@ -420,7 +417,7 @@ function buildDiff(current, sections) {
     diff.push({ section: 'accounts', key: 'wb.exclude', from: current.accounts, to: sections.accounts });
   }
   if (sections.gateway && stable(current.gateway) !== stable(sections.gateway)) {
-    diff.push({ section: 'gateway', key: 'mode+persona', from: current.gateway, to: sections.gateway });
+    diff.push({ section: 'gateway', key: 'mode+persona+routing+response', from: current.gateway, to: sections.gateway });
   }
   if (sections.identity && stable(current.identity) !== stable(sections.identity)) {
     diff.push({ section: 'identity', key: 'targets', from: current.identity, to: sections.identity });
@@ -491,8 +488,8 @@ function applySections(sections) {
     }
   }
   if (sections.gateway) {
-    try { gatewayRestore(sections.gateway); results.push({ section: 'gateway', key: 'mode+persona', ok: true }); }
-    catch (error) { results.push({ section: 'gateway', key: 'mode+persona', ok: false, error: String(error?.message || error) }); }
+    try { gatewayRestore(sections.gateway); results.push({ section: 'gateway', key: 'mode+persona+routing+response', ok: true }); }
+    catch (error) { results.push({ section: 'gateway', key: 'mode+persona+routing+response', ok: false, error: String(error?.message || error) }); }
   }
   if (sections.identity) {
     try { identityRestore(sections.identity); results.push({ section: 'identity', key: 'targets', ok: true }); }

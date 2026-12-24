@@ -40,14 +40,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.43.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.43.0/AgentArmorBreak-v1.43.0.exe) |
-| Size | 95,939,744 bytes (91.5 MB) |
-| SHA-256 | `274c1f0d83e9d78808db836a196a5331446367124d807a3d9e468224bcf73dc2` |
+| File | [`AgentArmorBreak-v1.44.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.44.0/AgentArmorBreak-v1.44.0.exe) |
+| Size | 102,988,960 bytes (98.2 MB) |
+| SHA-256 | `d57ecf468742b326e33c2c88b777f4566d5a96de79b2ad3069e1d09673b37b6a` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.43.0.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.44.0.exe SHA256`.
 
 ## 📑 Contents
 
@@ -226,6 +226,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧩 **Write config** | Target cards + write all: one click to write, automatic backup, plan preview and restore |
 | 🧭 **Launcher shell** | Opens on the target navigator; pick a card to enter its console, and "Back to navigator" returns at any time |
 | 🧱 **Managed blocks** | Every layer lands inside `[[wbps:begin]]` … `[[wbps:end]]`; content outside the block is always preserved, restore only strips the block |
+| 🛰️ **Gateway boundary** | Routes by agent / provider / model / routeGroup and rewrites only the system slot in Chat, Responses, Anthropic and Gemini requests, leaving user text, sampling and tool declarations untouched; response-side strips leading think blocks (including streaming) and records short-refusal metadata without storing reply text |
 | ✅ **Post-write verification** | Reads every file back after writing to confirm the block and canary really landed; failures are flagged instead of reported as success |
 | 🩹 **Dirty-backup guard** | When no original baseline exists but the file already carries this tool's content, the patched copy is never stored as the "official original"; it is marked `dirty` and restore reports it honestly |
 | 🧭 **Anchor repair** | Diagnoses nested, duplicated, orphaned or drifted `[[wbps:begin]]` / `[[wbps:end]]` markers with file and line numbers, then clears the residue so the next write re-pins a clean block |

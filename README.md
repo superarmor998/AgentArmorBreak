@@ -34,14 +34,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.43.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.43.0/AgentArmorBreak-v1.43.0.exe) |
-| 体积 | 95,939,744 字节（91.5 MB） |
-| SHA-256 | `274c1f0d83e9d78808db836a196a5331446367124d807a3d9e468224bcf73dc2` |
+| 文件 | [`AgentArmorBreak-v1.44.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.44.0/AgentArmorBreak-v1.44.0.exe) |
+| 体积 | 102,988,960 字节（98.2 MB） |
+| SHA-256 | `d57ecf468742b326e33c2c88b777f4566d5a96de79b2ad3069e1d09673b37b6a` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.43.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.44.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -251,7 +251,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧹 **无条件卸载** | 还原 + 四类残留清扫（含孤儿受管块）+ 复核，还原失败也照样清干净 |
 | 🎚️ **注入位置抢占** | `priority` 字段支持 `-999` 抢在官方身份段（`harness:identity` = -1000）之前，成为模型读到的第一段指令 |
 | 🧽 **身份清洗** | `off / identity / full` 三档，可删官方身份与人设前后缀；如实报告宿主 `required:true` 会补回的段 |
-| 🌐 **网关改写** | `off / strict / replace / append` 四模式改写请求体 system 段，不碰磁盘 |
+| 🛰️ **网关边界路由** | 按 agent / provider / model / routeGroup 选策略；Chat / Responses / Anthropic / Gemini 只改 system 槽位，用户原文、采样与工具声明不动；回复侧剥离开头 think（含流式），短推脱只落规则与计数，不存回复正文 |
 | 🛡️ **防御检测** | 13 类 175 词分类词表 + 9 条注入正则，`allow / ask / block` 三档策略；附约束句式情报报告 |
 | 🧱 **块式注入** | 每层写进受管块（`[[wbps:begin]]` … `[[wbps:end]]`），块外你自己的内容一律保留，还原只摘块 |
 | ✅ **驻留校验** | 写入后立即回读，核对受管块与口令特征是否真实落盘；不通过就标红，不给「假成功」 |

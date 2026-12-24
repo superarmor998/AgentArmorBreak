@@ -47,7 +47,9 @@ import {
 import { acceptanceHistory, runAcceptance } from './business/acceptance.mjs';
 import { budgetAll, budgetReport } from './business/budget.mjs';
 import {
-  MODES, gatewayConfig, previewRewrite, setGatewayMode,
+  MODES, addGatewayRoute, applyGatewayRequest, applyGatewayResponse, clearGatewayEvents, clearGatewayRoutes,
+  gatewayConfig, gatewayEvents, previewRewrite, removeGatewayRoute, selectGatewayPolicy, setGatewayMode,
+  setGatewayResponse,
 } from './business/gateway.mjs';
 import {
   POLICIES, defenseConfig, defenseLedgerClear, defenseReport, intelReport, normalizeForScan,
@@ -465,8 +467,26 @@ export function createConsoleServer(opts = {}) {
     if (pathname === '/api/gateway' && method === 'GET') return sendJson(res, gatewayConfig());
     if (pathname === '/api/gateway' && method === 'POST') {
       const body = await readJson(req);
-      if (body.action === 'mode') return sendJson(res, setGatewayMode(body.mode, body.persona));
-      return sendJson(res, previewRewrite(body.text || '', { mode: body.mode, persona: body.persona }));
+      try {
+        if (body.action === 'mode') return sendJson(res, setGatewayMode(body.mode, body.persona));
+        if (body.action === 'route-add') return sendJson(res, addGatewayRoute({ id: body.id, match: body.match, mode: body.mode, persona: body.persona, note: body.note }));
+        if (body.action === 'route-remove') return sendJson(res, removeGatewayRoute(body.id));
+        if (body.action === 'route-clear') return sendJson(res, clearGatewayRoutes());
+        if (body.action === 'response') {
+          const patch = body.patch && typeof body.patch === 'object' && !Array.isArray(body.patch)
+            ? body.patch
+            : Object.fromEntries(['stripThink', 'refusalWatch'].filter(key => key in body).map(key => [key, body[key]]));
+          return sendJson(res, setGatewayResponse(patch));
+        }
+        if (body.action === 'select') return sendJson(res, selectGatewayPolicy(body.meta || body));
+        if (body.action === 'apply-request') return sendJson(res, applyGatewayRequest(body.body, { shape: body.shape || 'auto', meta: body.meta || {} }));
+        if (body.action === 'inspect-response') return sendJson(res, applyGatewayResponse(body.body, { meta: body.meta || {}, record: body.record !== false }));
+        if (body.action === 'events') return sendJson(res, gatewayEvents(body.limit));
+        if (body.action === 'events-clear') return sendJson(res, clearGatewayEvents());
+        return sendJson(res, previewRewrite(body.text || '', { mode: body.mode, persona: body.persona }));
+      } catch (error) {
+        throw new HttpError(400, String(error?.message || error), 'BAD_GATEWAY');
+      }
     }
     if (pathname === '/api/budget' && method === 'GET') return sendJson(res, budgetAll());
     if (pathname === '/api/persona' && method === 'GET') {
