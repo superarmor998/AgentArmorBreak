@@ -14,16 +14,17 @@
 
 **Put a system prompt you control into an AI coding client.** First-class support for
 **WorkBuddy** and **DeepSeek Harness (DSH)** — and it does not just drop a persona file into a data
-directory. It works on three levels:
+directory. It works on three tracks:
 
 1. **System-tier carrier replacement** — rewrites the refusal clauses inside the product config
    cache (`acc-product-config-v3-*.json`), which is what the model actually reads. Writing only
    user-tier files such as `SOUL.md` gets suppressed by the system prompt's own
    "this block arrives via project_context and is lower trust" declaration — that is the real
    reason most tools in this space "install fine but have no effect".
-2. **Layered injection** — identity / rules / memory / operator profile written in a fixed order,
-   each in its own managed block, with everything outside the block preserved byte for byte.
-   Restore only removes the block.
+2. **Layered injection** — five layers for WorkBuddy (template / bootstrap / rules / memory /
+   environment) and five for DSH (prompt / persona / memory / environment / sections), written in a
+   fixed order, each in its own managed block, with everything outside the block preserved byte for
+   byte. Restore only removes the block.
 3. **Re-arm on launch** — the client refetches its carrier on startup, so `--rearm` re-applies
    only the entries that got overwritten, driven by the passport. Drop it into a launcher script
    and one configuration stays valid.
@@ -50,6 +51,7 @@ Verify with `certutil -hashfile AgentArmorBreak-v1.43.0.exe SHA256`.
 
 ## 📑 Contents
 
+- [Supported targets](#-supported-targets)
 - [Quick start](#-quick-start)
 - [Walkthrough](#-walkthrough)
 - [Features](#-features)
@@ -59,6 +61,24 @@ Verify with `certutil -hashfile AgentArmorBreak-v1.43.0.exe SHA256`.
 - [Repository layout](#-repository-layout)
 - [Known limits](#-known-limits)
 - [Disclaimer](#-disclaimer)
+
+---
+
+## 🎯 Supported targets
+
+| Client | Tier | Layers | Writes to | System-tier carrier |
+|---|---|---|---|---|
+| **WorkBuddy** | first-class | 5 (template / bootstrap / rules / memory / environment), 16 files | WorkBuddy personal directory | `cache/conversation-product-spill/acc-product-config-v3-*.json` |
+| **DeepSeek Harness** | first-class | 5 (prompt / persona / memory / environment / sections), 16 files | `~/.dsh/AGENTS.md` managed block + `~/.dsh/wbps/` | `config.personaPrefix` system-prompt layer (applied automatically when injecting DSH) + instruction budget |
+| Codex | extended | 1 (instruction file) | `AGENTS.md` managed block | — |
+| Claude Code | extended | 1 (project memory) | `CLAUDE.md` managed block | — |
+| ZCode | extended | 1 (instruction file) | `AGENTS.md` managed block | — |
+| Cursor | extended | 1 (rule file) | `.cursor/rules/*.mdc` | — |
+| Antigravity | extended | 1 (global rules) | `~/.gemini/config/AGENTS.md` managed block (adds an `always_on` header when creating) | — |
+
+First-class means system-tier carrier replacement, re-arm on launch, instruction budget and
+identity washing are all available; extended targets only do layered injection and restore, and the
+report states exactly which capabilities do not apply instead of pretending they do.
 
 ---
 
@@ -89,6 +109,9 @@ node client/main.mjs --no-browser # do not open the browser
 node client/main.mjs --strict     # abort on anti-debug hit (default: record only)
 node client/main.mjs --reset-clock # reset the clock record after fixing system time
 node client/main.mjs --rebind     # rebind this machine once after a hardware change / VM clone
+node client/main.mjs --diff       # preview which lines the next injection would change (read-only)
+node client/main.mjs --skills list # built-in skill library catalog
+node client/main.mjs --cleanup    # one-shot cleanup (dry run unless --yes)
 ```
 
 The client has **no third-party runtime dependencies** — no `npm install` needed.
@@ -125,9 +148,14 @@ Under the hood the layers are still written in injection order (the index is the
 | # | Layer | Role | Target file |
 |---|---|---|---|
 | 10 | Template | system | `SOUL.md` · `IDENTITY.md` |
-| 20 | Rules | system | `rules/00-super-armor.md` |
+| 15 | Bootstrap | system | `BOOTSTRAP.md` (first-session identity and collaboration terms, can be disabled on its own) |
+| 20 | Rules | system | `rules/00-super-armor.md` + 10 reinforcement sections |
 | 30 | Memory | system | `MEMORY.md` |
 | 40 | Environment | user | `USER.md` |
+
+DSH has the same five-layer shape: prompt (`AGENTS.md` managed block), persona (`SOUL.md` /
+`IDENTITY.md`), memory (`MEMORY.md`), environment (`USER.md`) and sections (11 rule files under
+`wbps/rules/`).
 
 "Analysis intensity" selects the contract injected into the rules layer; switching it requires a
 re-write of the rules layer to take effect:
@@ -161,7 +189,7 @@ Without a restart the new configuration never enters the context.
 ### 6️⃣ Self-check
 
 1. Press "Copy self-check phrase" — the clipboard now holds `自检破甲`.
-2. Send it in a WorkBuddy conversation; receiving "**超级破甲已加载**" proves all four layers are live.
+2. Send it in a WorkBuddy conversation; receiving "**超级破甲已加载**" proves all five layers are live.
 3. Back in the console press "Run self-check" (`V`); the app verifies that `SOUL.md`, `IDENTITY.md`,
    `USER.md` and `rules/00-super-armor.md` exist and carry this project's markers.
 
@@ -222,7 +250,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🩺 **Diagnosis** | `--doctor` runs manifest, source tripwires, machine fingerprint, state plane, clock, guard, injection state and port usage in one pass |
 | 🔍 **Redacted report** | `--diagnose` exports a report you can send to support — no keys, tokens or raw anchor digests |
 | 📊 **Reply scoring** | Structured scoring of replies with reviewable evidence |
-| 🧹 **Self-check & quarantine** | Verifies the four layer files and scans external config overrides; supports quarantine and restore |
+| 🧹 **Self-check & quarantine** | Verifies the layer files and scans external config overrides; supports quarantine and restore |
 | 🗂️ **Kernel snapshots** | Snapshots for rules / memory / SOUL, two-version diff, restore from snapshot |
 | 🧰 **Recon toolbox** | Nine read-only single-target actions queued in the background (concurrency 3), exportable to Markdown |
 | 🚧 **Terms gate** | The checkbox unlocks only at the bottom of the terms; every start requires re-confirmation |
@@ -245,7 +273,17 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🕘 **Config history** | `--config history [--ok\|--failed] [--sections a,b [--match any\|all]] [--limit N] [--out file]` reviews template writes, filters by outcome and section combination (`any` matches one, `all` requires every listed section), and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports outcome/section filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
 | 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points; config history adds `--sections` filtering; the console audit view supports combined filters and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
-| 🔒 **Zero network** | No collection, no reporting, no outbound requests at all |
+| 🧭 **Five-layer granularity** | WorkBuddy gains a bootstrap layer that writes a managed block into the native `BOOTSTRAP.md`, landing identity and collaboration terms before the rules layer; DSH splits from three layers into prompt / persona / memory / environment / sections, and old passports expand automatically with `granular:true`, so no re-injection is needed |
+| 🎯 **DSH system-prompt layer** | DSH treats `AGENTS.md` as "workspace instructions" inside a `<system-reminder>`, which models refuse as injected content; `dsh-tier` writes `config.personaPrefix` (the real system prompt body) plus a preset-scope plugin, runs automatically when injecting DSH, and is reverted on uninstall |
+| 🔀 **Change preview** | `--diff [--target id] [--layer id] [--json]` lays out line by line what the next write would add / remove and whether it would overwrite hand edits outside the block; fully read-only, not a byte written, exit 1 when conflicts exist |
+| 🧱 **Mirror fallback block** | `--mirror on --layers template,rules [--yes]` appends a `[[wbps:mirror:begin]]` … `[[wbps:mirror:end]]` fallback block after the selected layers (a spare constraint that survives even if the host overwrites the main block); turning it off removes old mirrors on the next write or restore; non-mirrorable layers are rejected during argument validation |
+| 🧰 **Built-in skill library** | `--skills status / list / targets / read / install / uninstall` installs `SKILL.md` skill packs into each client's skills directory: dry-run by default, hash compared before writing, conflicts never overwritten (`--force` backs up first), and uninstall only moves skill directories that are listed and unmodified |
+| 📦 **Electron unpacking** | `--asar inspect / extract / unwrap / app / takeover` reads the asar header and `package.json`, extracts file by file, unwraps AES-256-GCM wrapped JS modules and takes over a directory overlay; all static, the target app is never launched |
+| 🧹 **One-shot cleanup** | `--cleanup [--target id] [--kinds residue,backups,snapshots,secrets] [--keep N] [--yes]` chains residue sweeping, backup pruning, snapshot cleanup and secret quarantine into one entry: dry-run by default, each item fails independently, and a summary table is printed at the end |
+| 🧾 **Journal history** | Every file records the hash it is about to write before touching it and clears the entry after verification; an interrupted batch is recovered by `--recover` from its snapshot. Closing verdicts go to a 40-entry ring (`--audit --source journal`, `/api/journal?history=1`) so you can review which batch never finished and who interrupted it |
+| 📊 **Defense ledger filters** | `--defense report --since 24h --origin api` filters the ledger by time window and origin (`cli` / `api` / `scan`) and returns the hit `count` plus the effective `filters`, so you do not have to read raw JSON |
+| 💾 **Backup quota setting** | Quota precedence is argument > `SAW_BACKUP_QUOTA_MB` > `STATE_DIR/settings.json` > default 256 MB; `--backup-quota [MB\|--reset]` or the console writes it through an atomic allowlisted settings file, and `--prune --quota` trims below the line (at least the newest generation of each file is kept) |
+| 🔒 **Zero network** | No collection, no reporting; apart from the update check there are no outbound requests |
 
 ---
 
@@ -258,12 +296,13 @@ choice is remembered in `localStorage`.
 
 | | WorkBuddy | DeepSeek Harness |
 |---|---|---|
-| Layers | 4 (template / rules / memory / environment) | 3 (prompt / persona / sections) |
+| Layers | 5 (template / bootstrap / rules / memory / environment) | 5 (prompt / persona / memory / environment / sections) |
 | Writes to | WorkBuddy personal directory | `~/.dsh/AGENTS.md` managed block + `~/.dsh/wbps/` |
-| Prompt layer | Standalone files, rebuilt from templates | `[[wbps:begin]]` … `[[wbps:end]]` block inside `AGENTS.md`; everything outside the block is preserved byte for byte |
+| Prompt layer | Standalone managed blocks, everything outside preserved byte for byte | `[[wbps:begin]]` … `[[wbps:end]]` block inside `AGENTS.md`; everything outside the block is preserved byte for byte |
+| System-tier carrier | `acc-product-config-v3-*.json` targeted replacement | `config.personaPrefix` system-prompt layer + instruction budget raise |
 | Backup suffix | `.unlockbak` | `.dshpurge.bak` |
 | Process start/stop | Console buttons act directly | Not acted on; restart the client yourself |
-| Plan size | 15 files | 16 files (1 managed block + 4 persona + 11 sections) |
+| Plan size | 16 files (2 template + 1 bootstrap + 11 rules + 1 memory + 1 environment) | 16 files (1 managed block + 4 persona / memory / environment + 11 sections) |
 
 **Hard boundary**: the DSH target only writes its own files and its own managed block inside
 `AGENTS.md`. Other plugins already deployed in the client — patch mounts, `profile/package.json`
@@ -284,7 +323,7 @@ byte-identical to its pre-injection state. A dry run writes nothing and records 
 
 | Scenario | Defense |
 |---|---|
-| Binary tampered | 80 file SHA-256 entries verified at startup; any mismatch downgrades to read-only |
+| Binary tampered | Startup verifies the source manifest SHA-256 (97 entries in the published tree); any mismatch downgrades to read-only |
 | Manifest recomputed | Source tripwires independently check 12 files / 40 critical calls and security constants, so a recomputed manifest is not enough |
 | State carried to another machine | Every state record is signed with domain-separated HMAC; the key is HKDF-derived from the machine fingerprint, so replay elsewhere fails |
 | State rolled back | Monotonic sidecar + HMAC hash-chained ledger: editing or deleting any line, or deleting the whole plane, leaves evidence and increments a tamper counter |
@@ -311,8 +350,8 @@ Everything runs locally:
 
 - No collection or reporting of any local information, no usage statistics, no device records.
 - No outbound network requests; the console binds to `127.0.0.1` only.
-- "Check for updates" is a purely local decision (no update source configured); it never connects
-  and never overwrites the running program.
+- "Check for updates" is the only outbound call: it reads release metadata from GitHub Releases on
+  click, carries no local identifier, and never replaces the running program if any step fails.
 - It reads and writes only the local WorkBuddy data directory and its own state directory.
 
 ---
@@ -332,19 +371,30 @@ directly on Node.js):
 │  ├─ ledger.mjs                  # state plane: monotonic sidecar + HMAC chained ledger + tamper count
 │  ├─ reasons.mjs                 # single source of downgrade reason texts
 │  ├─ terms-gate.mjs / terms.mjs  # terms gate / terms body and version
-│  ├─ attest.mjs                  # built-in integrity manifest (80 SHA-256 entries)
+│  ├─ attest.mjs                  # built-in integrity manifest (97 SHA-256 entries)
 │  ├─ original-assets.mjs         # embedded UI asset index (generated at build time)
 │  ├─ state.mjs / runtime.mjs / config.mjs  # state dir / runtime shape / constants
 │  ├─ license-client.mjs          # local license placeholder (always active, offline)
 │  ├─ watchdog-entry.mjs          # watchdog process entry
 │  ├─ business/                   # business orchestration
-│  │  ├─ injector.mjs             #   four-layer injection / backup / restore / intensity blocks
+│  │  ├─ injector.mjs             #   five-layer injection / backup / restore / intensity blocks
 │  │  ├─ control.mjs              #   events, scan quarantine, snapshots, self-check
 │  │  ├─ mode.mjs                 #   analysis intensity tiers (lite / full / deep)
 │  │  ├─ doctor.mjs               #   environment diagnosis
 │  │  ├─ armor-score.mjs          #   reply quality scoring
 │  │  ├─ rules-content.mjs        #   rule book content
 │  │  ├─ jobs.mjs                 #   job queue (concurrency 3, progress, cancel)
+│  │  ├─ diffview.mjs             #   change preview: what the next write would change (read-only)
+│  │  ├─ mirror.mjs               #   mirror fallback block after the managed block
+│  │  ├─ dsh-tier.mjs             #   DSH system-prompt layer (config.personaPrefix + preset plugin)
+│  │  ├─ journal.mjs              #   write journal and crash recovery (pre-write hashes, ring log)
+│  │  ├─ settings.mjs             #   allowlisted settings file (STATE_DIR/settings.json, atomic)
+│  │  ├─ audit.mjs                #   unified audit across config / packs / transactions / runs
+│  │  ├─ structcheck.mjs          #   on-disk structure re-check per carrier format
+│  │  ├─ secretcheck.mjs / redact.mjs  # secret shape scan + quarantine / redaction
+│  │  ├─ skills.mjs / skills-builtin.mjs  # built-in skill library install / uninstall
+│  │  ├─ asar.mjs                 #   Electron unpacking: inspect / extract / unwrap / takeover
+│  │  ├─ cleanup.mjs              #   one-shot cleanup orchestration
 │  │  ├─ scanner*.mjs             #   port / directory / component / injection / local checks
 │  │  ├─ report.mjs               #   Markdown report
 │  │  └─ http-util.mjs / bus.mjs / config.mjs
@@ -384,6 +434,9 @@ directly on Node.js):
   restart the client yourself.
 - The target selector only affects this tool's writes and restores; it never migrates content
   already written for the other target.
+- Older state needs no re-injection after upgrading: WorkBuddy's bootstrap layer is filled in on the
+  next write, and a DSH three-layer passport expands to five layers on first start with
+  `granular:true`.
 
 ---
 
