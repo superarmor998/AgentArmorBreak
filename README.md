@@ -34,14 +34,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.45.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.0/AgentArmorBreak-v1.45.0.exe) |
-| 体积 | 96,190,112 字节（91.7 MB） |
-| SHA-256 | `7b7e4702486133b67beb8ba4acdff4ad0453b08ac36c0bfb97ff74e7b2985918` |
+| 文件 | [`AgentArmorBreak-v1.45.1.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.1/AgentArmorBreak-v1.45.1.exe) |
+| 体积 | 103,071,392 字节（98.3 MB） |
+| SHA-256 | `3b0090ab7b4065cbce6cd19413ce6a0b9d2df492f1c826442b8e1a9791200706` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.45.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.45.1.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -137,6 +137,8 @@ node client/main.mjs --cleanup    # 一键清理（默认演练，--yes 才落�
 ### 3️⃣ 导航首页与目标控制台
 
 进入后先到**导航首页**：已安装的 Agent 工具（WorkBuddy / DeepSeek Harness 等）各一张卡片，显示安装状态、已写入层数与数据目录。点卡片上的「进入控制台」进入该 Agent 专属控制台；未检测到的收在「其他支持的目标」折叠区；顶部「一起注入已安装的 Agent」对所有已安装客户端依次写入。导航首页下方是「本机工具与诊断」（版本信息与在线更新、作业工具箱、运行日志、回复判定、环境诊断），与具体 Agent 无关、共用一份。
+
+顶栏在「高级功能版」旁提供「免费API」按钮，点击后在新标签页打开 <https://toutiao.tang12.cn>。
 
 目标控制台只服务当前 Agent：页头显示名称、写入状态与数据目录，目标标签可随时切换，左上「返回导航」回到首页。运行总览、写入配置、防护、自检都按当前目标计算；DSH 控制台只核对 `AGENTS.md` 受管块与 `wbps/` 下的人格层、区段层，WorkBuddy 专属的进程启停按钮自动禁用。
 

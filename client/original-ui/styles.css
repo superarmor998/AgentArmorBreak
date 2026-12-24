@@ -237,6 +237,9 @@ img {
   box-shadow: none;
   background: transparent;
 }
+.nav-cta + .nav-cta {
+  margin-left: 0;
+}
 .nav-cta:hover:not(:disabled) {
   color: var(--paper);
   background: var(--accent);
