@@ -51,6 +51,46 @@ function recordHousekeeping(record) {
   return record;
 }
 
+
+
+function summarizeHousekeeping(items) {
+  const byAction = {};
+  let deleted = 0;
+  let freedBytes = 0;
+  let failed = 0;
+  let quotaMissed = 0;
+  for (const item of items) {
+    const action = String(item.action || 'prune');
+    byAction[action] = (byAction[action] || 0) + 1;
+    deleted += Number(item.deleted) || 0;
+    freedBytes += Number(item.freedBytes) || 0;
+    failed += Number(item.failed) || 0;
+    if (item.quotaReached === false) quotaMissed += 1;
+  }
+  const latest = items[0] || null;
+  return {
+    runs: items.length,
+    byAction,
+    deleted,
+    freedBytes,
+    failed,
+    quotaMissed,
+    firstAt: items.length ? items[items.length - 1].at || null : null,
+    lastAt: latest ? latest.at || null : null,
+    last: latest
+      ? {
+        at: latest.at || null,
+        action: latest.action || 'prune',
+        mode: latest.mode || null,
+        deleted: Number(latest.deleted) || 0,
+        freedBytes: Number(latest.freedBytes) || 0,
+        quotaReached: latest.quotaReached !== false,
+        keep: Number(latest.keep) || null,
+      }
+      : null,
+  };
+}
+
 export function housekeepingHistory(limit = 20) {
   const all = readHousekeeping();
   const capped = Math.max(1, Math.min(Number(limit) || 20, HOUSEKEEPING_MAX));
@@ -58,6 +98,7 @@ export function housekeepingHistory(limit = 20) {
     file: HOUSEKEEPING,
     max: HOUSEKEEPING_MAX,
     count: all.length,
+    summary: summarizeHousekeeping(all),
     items: all.slice(0, capped),
   };
 }

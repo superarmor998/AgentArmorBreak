@@ -613,7 +613,12 @@
     if (!buckets.length) return '';
     const tail = buckets.slice(-24);
     const cells = tail.map(item => (item.total ? (item.block ? `${item.total}!` : item.ask ? `${item.total}?` : String(item.total)) : '·'));
-    return `趋势 ${report.bucket.width}/桶（最近 ${tail.length} 桶，! 含阻断，? 含询问）：${cells.join(' ')}`;
+    const line = `趋势 ${report.bucket.width}/桶（最近 ${tail.length} 桶，! 含阻断，? 含询问）：${cells.join(' ')}`;
+    
+    const keys = report.trendOrigins || [];
+    if (!keys.length) return line;
+    const totals = keys.map(key => `${key} ${buckets.reduce((sum, item) => sum + ((item.origins && item.origins[key]) || 0), 0)}`);
+    return `${line}\n来源趋势：${totals.join('，')}`;
   }
 
   async function maintDefenseReport() {
@@ -626,7 +631,7 @@
         confirmText: '统计',
       });
       if (window === null) return;
-      const payload = { action: 'report', limit: 5 };
+      const payload = { action: 'report', limit: 5, byOrigin: true };
       if (window) {
         payload.since = window.trim();
         payload.bucket = bucketForWindow(window);
@@ -663,6 +668,22 @@
           + `状态目录 ${baseline.binding?.stateDir || '—'}`);
       }
       if (info.diff) lines.push(`${info.diff.title}：${info.diff.detail}`);
+      
+      const detail = info.diffDetail;
+      if (detail && detail.state === 'compared') {
+        const brief = (list, label) => {
+          if (!list || !list.length) return;
+          const shown = list.slice(0, 5).map(item => `${item.title}${item.hint ? `（${item.hint}）` : ''}`).join('；');
+          lines.push(`${label} ${list.length} 项：${shown}${list.length > 5 ? ' 等' : ''}`);
+        };
+        const addedBad = (detail.added || []).filter(item => item.level !== 'info');
+        const addedInfo = (detail.added || []).filter(item => item.level === 'info');
+        brief(addedBad, '新增异常');
+        brief(detail.worsened, '变差');
+        brief(addedInfo, '新增提示');
+        brief(detail.improved, '好转');
+        brief(detail.fixed, '消失');
+      }
       if (!info.report.ok) {
         lines.push(`当前有 ${info.report.counts?.error || 0} 个问题（${info.report.summary}），修好再存基线。`);
         maintOut(lines.join('\n'));
@@ -693,6 +714,14 @@
         return;
       }
       const lines = [`维护记录 ${history.count}/${history.max} 条（只记实际落盘的清理与去重）`];
+      const sum = history.summary;
+      if (sum && sum.runs) {
+        const kinds = Object.entries(sum.byAction || {}).map(([key, value]) => `${key === 'dedupe' ? '去重' : '清理'} ${value}`).join(' / ');
+        lines.push(`累计 ${sum.runs} 次（${kinds}）：删 ${sum.deleted} 项 / 释放 ${((sum.freedBytes || 0) / 1024 / 1024).toFixed(1)} MB`
+          + `${sum.failed ? ` / ${sum.failed} 项失败` : ''}`
+          + `${sum.quotaMissed ? ` / ${sum.quotaMissed} 次未压到配额内` : ''}`
+          + `${sum.lastAt ? `；最近 ${fmtDateTime(sum.lastAt)}` : ''}`);
+      }
       for (const item of history.items || []) {
         const mode = item.action === 'dedupe'
           ? '去重合并'

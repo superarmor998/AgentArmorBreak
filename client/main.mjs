@@ -17,7 +17,7 @@ import { BUILTIN_MANIFEST } from './attest.mjs';
 import { startTray } from '../shared/tray.mjs';
 import { sessionConsentedNow } from './terms-gate.mjs';
 import { runDoctor } from './business/doctor.mjs';
-import { clearDoctorBaseline, readDoctorBaseline, saveDoctorBaseline } from './business/doctor-baseline.mjs';
+import { clearDoctorBaseline, compareDoctorBaseline, readDoctorBaseline, saveDoctorBaseline, summarizeBaselineDiff } from './business/doctor-baseline.mjs';
 import { injectLayer, resolveTargetFile, restoreLayer } from './business/injector.mjs';
 import { targetById, TARGET_IDS } from './business/targets.mjs';
 import { formatPathScan, formatScan as formatStructScan, recordStructCheck, scanPath as scanStructPath, scanPathTree as scanStructTree, formatTreeScan, scanTarget as scanStructTarget } from './business/structcheck.mjs';
@@ -28,7 +28,7 @@ import { recoverJournal, formatRecovery } from './business/journal.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { anchorPinState, reanchor } from './business/anchors.mjs';
 import { checkIdempotency } from './business/idempotent.mjs';
-import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota, housekeepingHistory } from './business/backups.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -458,6 +458,7 @@ if (isEntry) {
           since: si >= 0 ? argv[si + 1] : undefined,
           origin: oi >= 0 ? argv[oi + 1] : undefined,
           bucket: bi >= 0 ? argv[bi + 1] : undefined,
+          byOrigin: argv.includes('--by-origin'),
         }), null, 2));
         process.exit(0);
       }
@@ -1637,7 +1638,19 @@ if (isEntry) {
       console.error(`备份占用统计失败：${err?.message || err}`);
       process.exit(3);
     }
-  } else if (argv[0] === '--dedupe') {
+  } else if (argv[0] === '--housekeeping') {
+    
+    
+    try {
+      const li = argv.indexOf('--limit');
+      const history = housekeepingHistory(li >= 0 ? Number(argv[li + 1]) : 20);
+      console.log(JSON.stringify(argv.includes('--summary') ? { summary: history.summary, count: history.count, file: history.file } : history, null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`维护台账读取失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--dedupe')) {
     
     const apply = argv.includes('--yes');
     const ti = argv.indexOf('--target');
@@ -1685,11 +1698,17 @@ if (isEntry) {
         const diff = baseline && !baseline.broken
           ? report.findings.find(item => item.code === 'baseline') || null
           : null;
+        
+        let diffDetail = null;
+        if (baseline && !baseline.broken) {
+          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report)); } catch { diffDetail = null; }
+        }
         console.log(JSON.stringify({
           baseline: baseline
             ? { ...baseline, items: undefined, itemCount: Array.isArray(baseline.items) ? baseline.items.length : 0 }
             : null,
           diff: diff ? { level: diff.level, title: diff.title, detail: diff.detail } : null,
+          diffDetail,
           report: { ok: report.ok, summary: report.summary, counts: report.counts },
         }, null, 2));
         process.exit(report.ok ? 0 : 2);

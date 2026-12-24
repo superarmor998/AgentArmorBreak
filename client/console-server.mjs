@@ -90,7 +90,7 @@ import { configExport, configImport, configHistory, configLast } from './busines
 import { auditView } from './business/audit.mjs';
 import { toMarkdown } from './business/report.mjs';
 import { runDoctor } from './business/doctor.mjs';
-import { clearDoctorBaseline, readDoctorBaseline, saveDoctorBaseline } from './business/doctor-baseline.mjs';
+import { clearDoctorBaseline, compareDoctorBaseline, readDoctorBaseline, saveDoctorBaseline, summarizeBaselineDiff } from './business/doctor-baseline.mjs';
 import { guardStatus, integrityReport } from './guard.mjs';
 import { isLevel, levelState, setLevel, LEVELS } from './business/mode.mjs';
 import { BUILTIN_MANIFEST } from './attest.mjs';
@@ -427,7 +427,13 @@ export function createConsoleServer(opts = {}) {
       if (body.action === 'intel') return sendJson(res, intelReport());
       if (body.action === 'report') {
         try {
-          return sendJson(res, defenseReport({ limit: body.limit, since: body.since, origin: body.origin, bucket: body.bucket }));
+          return sendJson(res, defenseReport({
+            limit: body.limit,
+            since: body.since,
+            origin: body.origin,
+            bucket: body.bucket,
+            byOrigin: Boolean(body.byOrigin),
+          }));
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_LIMIT');
         }
@@ -1095,6 +1101,10 @@ export function createConsoleServer(opts = {}) {
       if (url.searchParams.get('baseline') === '1') {
         const baseline = readDoctorBaseline();
         const diff = report.findings.find(item => item.code === 'baseline') || null;
+        let diffDetail = null;
+        if (baseline && !baseline.broken) {
+          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report)); } catch { diffDetail = null; }
+        }
         return sendJson(res, {
           baseline: baseline
             ? {
@@ -1108,6 +1118,7 @@ export function createConsoleServer(opts = {}) {
             }
             : null,
           diff: diff ? { level: diff.level, title: diff.title, detail: diff.detail } : null,
+          diffDetail,
           report: { ok: report.ok, summary: report.summary, counts: report.counts },
         });
       }

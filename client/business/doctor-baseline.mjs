@@ -16,6 +16,69 @@ const SCHEMA = 'saw-doctor-baseline/1';
 const MAX_ITEMS = 200;
 const LEVEL_ORDER = { info: 0, warn: 1, error: 2 };
 
+
+
+
+export const BASELINE_FIX_HINTS = Object.freeze({
+  'state-writable': '检查 SAW_STATE_DIR 指向的目录权限与剩余空间',
+  'state-persist': '确认状态目录不在只读挂载或临时盘上',
+  'token-perm': '重开控制台重新签发 token',
+  manifest: '--restore --yes 复原后重新 --inject --yes',
+  fingerprint: '在桌面（非沙箱）运行 --rebind',
+  ledger: '在桌面运行 --rebind 重签时钟账本',
+  clock: '在桌面运行 --rebind 复位 clock',
+  lock: '关掉占用宿主的进程后重跑 --doctor',
+  'guard-config': '检查 guard 配置或 --restore --yes 后重新注入',
+  rules: '--inject --yes 重新写入规则层',
+  anchors: '--reanchor head --yes 或 --reanchor tail --yes 重钉落点',
+  structure: '--struct-check --target all 看坏在哪一份',
+  conflicts: '--restore --yes 后再 --inject --yes',
+  journal: '--recover --yes 按写入日志复原',
+  'host-version': '宿主升级后重启，再跑 --doctor',
+  backups: '--prune --quota --yes',
+  port: '关掉占用端口的进程，或让控制台顺延端口',
+  baseline: '--doctor --save-baseline 重存基线',
+});
+
+
+
+export function summarizeBaselineDiff(diff) {
+  if (!diff) return null;
+  const withHint = list => (Array.isArray(list) ? list : []).map(item => ({
+    key: item.key,
+    code: item.key ? String(item.key).split('|')[0] : null,
+    level: item.level || 'info',
+    from: item.from || null,
+    to: item.to || null,
+    title: String(item.title || ''),
+    hint: BASELINE_FIX_HINTS[String(item.key || '').split('|')[0]] || null,
+  }));
+  const added = withHint(diff.added);
+  const worsened = withHint(diff.worsened);
+  const improved = withHint(diff.improved);
+  const fixed = withHint(diff.fixed);
+  return {
+    state: diff.state,
+    broken: diff.state === 'broken' ? { reason: diff.reason || null, file: diff.file || null } : null,
+    bindingDiff: Array.isArray(diff.bindingDiff) ? diff.bindingDiff : [],
+    baselineAt: diff.baselineAt || null,
+    baselineVersion: diff.baselineVersion || null,
+    same: Number(diff.same) || 0,
+    counts: {
+      added: added.length,
+      worsened: worsened.length,
+      improved: improved.length,
+      fixed: fixed.length,
+      
+      addedBad: added.filter(item => item.level !== 'info').length,
+    },
+    added,
+    worsened,
+    improved,
+    fixed,
+  };
+}
+
 function digest(payload) {
   return crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
 }

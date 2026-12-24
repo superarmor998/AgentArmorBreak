@@ -382,12 +382,15 @@ function bucketLabel(ms) {
 
 
 
-function buildBuckets(entries, width, since) {
-  if (!width) return { buckets: [], width: 0, truncated: false };
+
+
+
+function buildBuckets(entries, width, since, byOrigin) {
+  if (!width) return { buckets: [], width: 0, truncated: false, originKeys: [] };
   const timed = entries
     .map(entry => ({ entry, at: entry.at ? new Date(entry.at).getTime() : NaN }))
     .filter(item => Number.isFinite(item.at));
-  if (!timed.length) return { buckets: [], width, widthLabel: bucketLabel(width), truncated: false };
+  if (!timed.length) return { buckets: [], width, widthLabel: bucketLabel(width), truncated: false, originKeys: [] };
   const start = since ? since.getTime() : Math.min(...timed.map(item => item.at));
   const now = Date.now();
   let used = width;
@@ -400,15 +403,18 @@ function buildBuckets(entries, width, since) {
   }
   const buckets = [];
   for (let index = 0; index < span; index += 1) {
-    buckets.push({
+    const slot = {
       start: new Date(begin + index * used).toISOString(),
       width: bucketLabel(used),
       total: 0,
       allow: 0,
       ask: 0,
       block: 0,
-    });
+    };
+    if (byOrigin) slot.origins = {};
+    buckets.push(slot);
   }
+  const originKeys = new Set();
   let overflow = 0;
   for (const item of timed) {
     const index = Math.floor((item.at - begin) / used);
@@ -417,8 +423,26 @@ function buildBuckets(entries, width, since) {
     const decision = DECISION_KEYS.includes(String(item.entry.decision)) ? String(item.entry.decision) : 'allow';
     slot[decision] += 1;
     slot.total += 1;
+    if (byOrigin) {
+      const origin = String(item.entry.origin || 'api');
+      originKeys.add(origin);
+      slot.origins[origin] = (slot.origins[origin] || 0) + 1;
+    }
   }
-  return { buckets, width: used, widthLabel: bucketLabel(used), overflow, truncated: overflow > 0 };
+  
+  if (byOrigin) {
+    for (const slot of buckets) {
+      for (const key of originKeys) if (!(key in slot.origins)) slot.origins[key] = 0;
+    }
+  }
+  return {
+    buckets,
+    width: used,
+    widthLabel: bucketLabel(used),
+    overflow,
+    truncated: overflow > 0,
+    originKeys: [...originKeys].sort(),
+  };
 }
 
 
@@ -428,6 +452,7 @@ export function defenseReport(opts = {}) {
   const since = ledgerSince(opts.since);
   const originFilter = ledgerOrigin(opts.origin);
   const width = ledgerBucket(opts.bucket);
+  const byOrigin = Boolean(opts.byOrigin);
   const all = readLedger();
   const entries = all.filter(entry => {
     if (originFilter && String(entry.origin || 'api').toLowerCase() !== originFilter) return false;
@@ -459,7 +484,7 @@ export function defenseReport(opts = {}) {
   const rank = map => [...map.entries()]
     .map(([id, count]) => ({ id, count }))
     .sort((a, b) => b.count - a.count || String(a.id).localeCompare(String(b.id)));
-  const trend = buildBuckets(entries, width, since);
+  const trend = buildBuckets(entries, width, since, byOrigin);
   return {
     at: new Date().toISOString(),
     count: entries.length,
@@ -467,6 +492,7 @@ export function defenseReport(opts = {}) {
       since: since ? since.toISOString() : 'all',
       origin: originFilter || 'all',
       bucket: trend.widthLabel || 'all',
+      byOrigin,
       matched: entries.length,
       ledgerTotal: all.length,
     },
@@ -477,6 +503,7 @@ export function defenseReport(opts = {}) {
     origins: rank(origins),
     buckets: trend.buckets,
     bucket: trend.width ? { width: trend.widthLabel, count: trend.buckets.length, overflow: trend.overflow || 0 } : null,
+    trendOrigins: byOrigin ? trend.originKeys || [] : [],
     truncatedScans,
     escalatedScans,
     bytes,
