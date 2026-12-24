@@ -683,6 +683,14 @@
         brief(addedInfo, '新增提示');
         brief(detail.improved, '好转');
         brief(detail.fixed, '消失');
+        
+        if (Array.isArray(detail.order) && detail.order.length) {
+          const top = detail.order.slice(0, 4).map(item => `${item.code || item.title}${item.hint ? `（${item.hint}）` : ''}`);
+          lines.push(`待修 ${detail.order.length} 项，先看：${top.join('；')}`);
+        }
+        if (Array.isArray(detail.byCode) && detail.byCode.length > 1) {
+          lines.push(`按检查项：${detail.byCode.slice(0, 6).map(item => `${item.code} 新增${item.added}/变差${item.worsened}`).join('，')}`);
+        }
       }
       if (!info.report.ok) {
         lines.push(`当前有 ${info.report.counts?.error || 0} 个问题（${info.report.summary}），修好再存基线。`);
@@ -1234,7 +1242,7 @@
   async function maintAudit() {
     setBusy($('maint-audit'), true);
     try {
-      const answer = await promptDialog({ title: '统一审计', message: '第一项来源 all/config/pack/transaction/acceptance/snapshot，可追加 failed 或 ok，以及 pack=包名 / target=目标名 / since=24h 按包、目标与时间窗口筛选。', placeholder: 'all' });
+      const answer = await promptDialog({ title: '统一审计', message: '第一项来源 all/config/pack/transaction/acceptance/snapshot/struct/journal/housekeeping，可追加 failed 或 ok，以及 pack=包名 / target=目标名 / since=24h 按包、目标与时间窗口筛选。', placeholder: 'all' });
       if (answer === null) return;
       const parts = String(answer || 'all').split(',').map(item => item.trim()).filter(Boolean);
       let source = 'all';
@@ -1252,13 +1260,20 @@
         else if (!sourceSet) { source = lower; sourceSet = true; }
         else { maintOut('无法识别的筛选条件：' + part + '（支持来源、ok/failed、pack=、target=、since=）。'); return; }
       }
-      const payload = { action: 'view', source, ok, limit: 30 };
+      const payload = { action: 'view', source, ok, limit: 30, summary: true };
       if (pack) payload.pack = pack;
       if (target) payload.target = target;
       if (since) payload.since = since;
       const result = await post('/audit', payload);
       const recovery = result.recoveryPoints || {};
       const lines = [`统一审计：${result.count} 条，未解决事务 ${result.unresolved} 项，恢复点 ${recovery.intact || 0}/${recovery.count || 0} 完整${recovery.broken ? `（${recovery.broken} 个损坏）` : ''}${result.truncated ? '（已截断）' : ''}`];
+      
+      if (result.summary) {
+        const s = result.summary;
+        const parts2 = (s.bySource || []).slice(0, 6).map(item => `${item.source} ${item.total}（失败${item.failed}）`);
+        lines.push(`来源汇总：${parts2.join('，') || '无'}；合计 成功${s.byResult?.ok || 0}/失败${s.byResult?.failed || 0}/未定${s.byResult?.unknown || 0}`
+          + `${s.failing?.length ? `，有失败：${s.failing.join('、')}` : ''}`);
+      }
       for (const item of result.entries || []) lines.push(`${item.at || '—'} [${item.source}] ${item.ok === null ? '—' : (item.ok ? '成功' : '失败')} ${item.action} ${item.pack || ''} ${item.target || ''} ${item.summary || ''}`);
       maintOut(lines.join('\n'));
       window.SA.download('agentarmorbreak-audit.json', JSON.stringify(result, null, 2), 'application/json;charset=utf-8');

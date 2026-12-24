@@ -32,6 +32,63 @@ function normalizedLimit(value) {
   return num;
 }
 
+
+
+const FORMATS = ['json', 'jsonl', 'csv'];
+const CSV_COLUMNS = ['at', 'source', 'ok', 'action', 'pack', 'target', 'sha256', 'unresolved', 'summary'];
+
+function normalizedFormat(value) {
+  const format = String(value || 'json').trim().toLowerCase();
+  if (!FORMATS.includes(format)) throw new Error(`审计导出格式只接受 ${FORMATS.join(' / ')}`);
+  return format;
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function toCsvRows(rows) {
+  const lines = [CSV_COLUMNS.join(',')];
+  for (const row of rows) lines.push(CSV_COLUMNS.map(key => csvCell(row[key])).join(','));
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+
+
+function buildSummary(rows) {
+  const buckets = new Map();
+  let ok = 0;
+  let failed = 0;
+  let unknown = 0;
+  let from = null;
+  let to = null;
+  for (const row of rows) {
+    const source = String(row.source || 'unknown');
+    const slot = buckets.get(source) || { source, total: 0, ok: 0, failed: 0, unknown: 0, latestAt: null };
+    slot.total += 1;
+    if (row.ok === true) { slot.ok += 1; ok += 1; } else if (row.ok === false) { slot.failed += 1; failed += 1; } else { slot.unknown += 1; unknown += 1; }
+    const at = row.at ? String(row.at) : '';
+    if (at) {
+      if (!slot.latestAt || at > slot.latestAt) slot.latestAt = at;
+      if (!from || at < from) from = at;
+      if (!to || at > to) to = at;
+    }
+    buckets.set(source, slot);
+  }
+  const bySource = [...buckets.values()].sort((a, b) => b.total - a.total || a.source.localeCompare(b.source));
+  return {
+    total: rows.length,
+    byResult: { ok, failed, unknown },
+    bySource,
+    span: { from, to },
+    
+    failing: bySource.filter(item => item.failed > 0).map(item => item.source),
+  };
+}
+
 function normalizedPack(value) {
   const pack = String(value ?? '').trim();
   if (!pack) return null;
@@ -154,7 +211,7 @@ export function auditView(opts = {}) {
   const result = {
     schema: 'saw-audit/1',
     at: new Date().toISOString(),
-    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed'), pack, target, since: since ? since.toISOString() : 'all' },
+    filters: { source, ok: ok === null ? 'all' : (ok ? 'ok' : 'failed'), pack, target, since: since ? since.toISOString() : 'all', format: 'json' },
     count: filtered.length,
     pending: recovery.unresolved > 0,
     unresolved: recovery.unresolved,
@@ -162,16 +219,35 @@ export function auditView(opts = {}) {
     entries: filtered.slice(0, limit),
     truncated: filtered.length > limit,
   };
+  if (opts.summary) result.summary = buildSummary(filtered);
   if (opts.out) {
+    const format = normalizedFormat(opts.format);
+    result.filters.format = format;
     const payload = { schema: result.schema, product: 'AgentArmorBreak', version: VERSION, capturedAt: result.at, filters: result.filters, count: result.count, pending: result.pending, unresolved: result.unresolved, recoveryPoints: result.recoveryPoints, entries: result.entries, truncated: result.truncated };
-    const sha256 = crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+    if (result.summary) payload.summary = result.summary;
+    let body;
+    let sha256;
+    if (format === 'csv') {
+      body = toCsvRows(payload.entries);
+      sha256 = crypto.createHash('sha256').update(body, 'utf8').digest('hex');
+    } else if (format === 'jsonl') {
+      
+      const lines = payload.entries.map(item => JSON.stringify({ ...item, count: payload.count, capturedAt: payload.capturedAt, version: payload.version }));
+      body = lines.length ? `${lines.join('\n')}\n` : '';
+      sha256 = crypto.createHash('sha256').update(body, 'utf8').digest('hex');
+    } else {
+      sha256 = crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+      body = `${JSON.stringify({ ...payload, sha256 }, null, 2)}\n`;
+    }
     const file = path.resolve(String(opts.out));
-    const body = `${JSON.stringify({ ...payload, sha256 }, null, 2)}\n`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
     fs.writeFileSync(temp, body, 'utf8');
     fs.renameSync(temp, file);
-    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8'), sha256 };
+    result.exported = { path: file, bytes: Buffer.byteLength(body, 'utf8'), sha256, format, rows: payload.entries.length };
+  } else if (opts.format) {
+    
+    throw new Error('审计导出格式需要配合 --out <文件>');
   }
   return result;
 }

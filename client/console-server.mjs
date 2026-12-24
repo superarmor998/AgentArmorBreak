@@ -433,6 +433,7 @@ export function createConsoleServer(opts = {}) {
             origin: body.origin,
             bucket: body.bucket,
             byOrigin: Boolean(body.byOrigin),
+            byDecision: Boolean(body.byDecision),
           }));
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_LIMIT');
@@ -644,7 +645,7 @@ export function createConsoleServer(opts = {}) {
       try {
         const body = await readJson(req);
         if (body.action !== 'view') throw new Error('审计 action 只接受 view');
-        return sendJson(res, auditView({ source: body.source, ok: body.ok, pack: body.pack, target: body.target, since: body.since, limit: body.limit, out: body.out }));
+        return sendJson(res, auditView({ source: body.source, ok: body.ok, pack: body.pack, target: body.target, since: body.since, limit: body.limit, out: body.out, format: body.format, summary: body.summary === true }));
       } catch (error) {
         if (error instanceof HttpError) throw error;
         throw new HttpError(400, String(error?.message || error), 'BAD_AUDIT_FILTER');
@@ -1103,7 +1104,13 @@ export function createConsoleServer(opts = {}) {
         const diff = report.findings.find(item => item.code === 'baseline') || null;
         let diffDetail = null;
         if (baseline && !baseline.broken) {
-          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report)); } catch { diffDetail = null; }
+          
+          try {
+            diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report), {
+              codes: url.searchParams.get('code') || undefined,
+              onlyBad: url.searchParams.get('bad') === '1',
+            });
+          } catch { diffDetail = null; }
         }
         return sendJson(res, {
           baseline: baseline

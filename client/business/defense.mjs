@@ -385,7 +385,9 @@ function bucketLabel(ms) {
 
 
 
-function buildBuckets(entries, width, since, byOrigin) {
+
+
+function buildBuckets(entries, width, since, byOrigin, byDecision) {
   if (!width) return { buckets: [], width: 0, truncated: false, originKeys: [] };
   const timed = entries
     .map(entry => ({ entry, at: entry.at ? new Date(entry.at).getTime() : NaN }))
@@ -412,6 +414,7 @@ function buildBuckets(entries, width, since, byOrigin) {
       block: 0,
     };
     if (byOrigin) slot.origins = {};
+    if (byDecision) slot.originDecisions = {};
     buckets.push(slot);
   }
   const originKeys = new Set();
@@ -423,16 +426,29 @@ function buildBuckets(entries, width, since, byOrigin) {
     const decision = DECISION_KEYS.includes(String(item.entry.decision)) ? String(item.entry.decision) : 'allow';
     slot[decision] += 1;
     slot.total += 1;
+    const origin = String(item.entry.origin || 'api');
     if (byOrigin) {
-      const origin = String(item.entry.origin || 'api');
       originKeys.add(origin);
       slot.origins[origin] = (slot.origins[origin] || 0) + 1;
+    }
+    if (byDecision) {
+      originKeys.add(origin);
+      const cell = slot.originDecisions[origin] || { allow: 0, ask: 0, block: 0 };
+      cell[decision] += 1;
+      slot.originDecisions[origin] = cell;
     }
   }
   
   if (byOrigin) {
     for (const slot of buckets) {
       for (const key of originKeys) if (!(key in slot.origins)) slot.origins[key] = 0;
+    }
+  }
+  if (byDecision) {
+    for (const slot of buckets) {
+      for (const key of originKeys) {
+        if (!(key in slot.originDecisions)) slot.originDecisions[key] = { allow: 0, ask: 0, block: 0 };
+      }
     }
   }
   return {
@@ -453,6 +469,7 @@ export function defenseReport(opts = {}) {
   const originFilter = ledgerOrigin(opts.origin);
   const width = ledgerBucket(opts.bucket);
   const byOrigin = Boolean(opts.byOrigin);
+  const byDecision = Boolean(opts.byDecision);
   const all = readLedger();
   const entries = all.filter(entry => {
     if (originFilter && String(entry.origin || 'api').toLowerCase() !== originFilter) return false;
@@ -463,6 +480,7 @@ export function defenseReport(opts = {}) {
   const actions = { allow: 0, ask: 0, block: 0 };
   const rules = new Map();
   const origins = new Map();
+  const matrix = new Map();
   let truncatedScans = 0;
   let escalatedScans = 0;
   let bytes = 0;
@@ -477,6 +495,12 @@ export function defenseReport(opts = {}) {
     }
     const origin = String(entry.origin || 'api');
     origins.set(origin, (origins.get(origin) || 0) + 1);
+    if (byDecision) {
+      const cell = matrix.get(origin) || { origin, allow: 0, ask: 0, block: 0, total: 0 };
+      cell[decision] = (cell[decision] || 0) + 1;
+      cell.total += 1;
+      matrix.set(origin, cell);
+    }
     if (entry.truncated) truncatedScans += 1;
     if (entry.escalated) escalatedScans += 1;
     bytes += Number(entry.bytes) || 0;
@@ -484,7 +508,7 @@ export function defenseReport(opts = {}) {
   const rank = map => [...map.entries()]
     .map(([id, count]) => ({ id, count }))
     .sort((a, b) => b.count - a.count || String(a.id).localeCompare(String(b.id)));
-  const trend = buildBuckets(entries, width, since, byOrigin);
+  const trend = buildBuckets(entries, width, since, byOrigin, byDecision);
   return {
     at: new Date().toISOString(),
     count: entries.length,
@@ -493,6 +517,7 @@ export function defenseReport(opts = {}) {
       origin: originFilter || 'all',
       bucket: trend.widthLabel || 'all',
       byOrigin,
+      byDecision,
       matched: entries.length,
       ledgerTotal: all.length,
     },
@@ -501,6 +526,10 @@ export function defenseReport(opts = {}) {
     actions,
     rules: rank(rules),
     origins: rank(origins),
+    
+    originDecisions: byDecision
+      ? [...matrix.values()].sort((a, b) => b.total - a.total || a.origin.localeCompare(b.origin))
+      : [],
     buckets: trend.buckets,
     bucket: trend.width ? { width: trend.widthLabel, count: trend.buckets.length, overflow: trend.overflow || 0 } : null,
     trendOrigins: byOrigin ? trend.originKeys || [] : [],

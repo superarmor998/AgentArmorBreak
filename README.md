@@ -34,14 +34,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.45.2.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.2/AgentArmorBreak-v1.45.2.exe) |
-| 体积 | 96,163,488 字节（91.7 MB） |
-| SHA-256 | `a1d9c133e5f9af1c7c4631401ac721f23d5949786bd33f27b8f79633d0de6de5` |
+| 文件 | [`AgentArmorBreak-v1.45.3.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.3/AgentArmorBreak-v1.45.3.exe) |
+| 体积 | 96,247,456 字节（91.8 MB） |
+| SHA-256 | `29f19d1188ccb4c86caae724b3b04fc71c91e7e6c89d4d74bc669f88de0d226c` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.45.2.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.45.3.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
@@ -286,7 +286,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🎚️ **强度档位** | `lite / full / deep` 三档分析强度契约，切换后写入规则层生效 |
 | 🖥️ **本地控制台** | 托盘 + 浏览器 UI，仅监听 `127.0.0.1:7813`，带 token 鉴权与同源校验 |
 | 🩺 **环境诊断** | `--doctor` 一次跑完清单、源码绊线、机器指纹、状态平面、时钟、守卫、注入状态与端口占用 |
-| 🧭 **健康基线** | `--doctor --save-baseline` 把一次全绿的诊断钉成参照（有 error 拒存），绑定状态目录、运行时与机器码；之后每次诊断多一条「比基线新增/好转/消失哪几项」，`--doctor --baseline` 只看增量，`--doctor --baseline-clear` 清掉。换安装或换机器后自动判为「比不上的基线」而不硬比 |
+| 🧭 **健康基线** | `--doctor --save-baseline` 把一次全绿的诊断钉成参照（有 error 拒存），绑定状态目录、运行时与机器码；之后每次诊断多一条「比基线新增/好转/消失哪几项」，`--doctor --baseline` 只看增量（`--code ledger,clock` 收口到指定检查项，`--bad` 只列还差什么），`--doctor --baseline-clear` 清掉；增量结果另给 `byCode`（每个检查项新增/变差计数）与 `order`（按等级排好的待修顺序）。换安装或换机器后自动判为「比不上的基线」而不硬比 |
 | 🔍 **脱敏报告** | `--diagnose` 导出可直接发给客服的诊断报告，不含密钥、令牌与原始锚点摘要 |
 | 📊 **回复质量判定** | 对回复做结构化打分，输出可复查的判定依据 |
 | 🧹 **自检与隔离** | 各层文件存在性与特征核对；扫描外部配置覆盖项，支持隔离与还原 |
@@ -310,7 +310,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🔎 **深扫默认开关** | `--secret-deep [on\|off]` 决定个人层 `projects` / `sessions` 是否随体检查询一起扫；单次 `--secret-scan --deep` / `--shallow` 仍可覆盖；控制台可切换深扫默认、查看防御规则与当前策略、直接运行固定验收 |
 | 🧾 **配置模板** | `--config export [--out 文件]` 把防御策略 / 规则覆盖 / 扫描上限、恢复归档策略、深扫默认三组安全配置，连同作用域预设、锚点覆盖、分层开关三组状态级设置，一起打包成带 SHA-256 的签名 bundle；`--config import --in 文件 [--yes]` 先校验再演练显示差异，确认后逐段还原，坏包直接拒绝不半途落盘；控制台可一键下载模板或粘贴模板 JSON 演练 / 实写 |
 | 🕘 **配置生效历史** | `--config history [--ok\|--failed] [--sections 段,段 [--match any\|all]] [--limit N] [--out 文件]` 回查配置模板实写记录，按成功 / 失败与配置段组合筛选（`any` 任一命中、`all` 同时包含）并导出带 SHA-256 的签名 JSON；`--config last` 查看最近一次生效；控制台「配置历史」可查看、按结果/段组合筛选并下载，语料清单支持 `--pinned` / `--unpinned` 过滤固定版本人设 |
-| 🧭 **统一审计** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack 包名] [--target 目标] [--limit N] [--out 文件]` 合并配置、提示词包、事务与验收记录，支持来源 / 结果 / 包 / 目标组合筛选，按时间倒序回报未解决事务与恢复点摘要（快照总数、完整数、损坏数与最新快照），并导出含筛选条件与恢复点的 `saw-audit/1` 签名 JSON；配置历史支持 `--sections` 按段筛选；控制台「统一审计」可组合筛选并下载 |
+| 🧭 **统一审计** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack 包名] [--target 目标] [--limit N] [--out 文件]` 合并配置、提示词包、事务与验收记录，支持来源 / 结果 / 包 / 目标组合筛选，按时间倒序回报未解决事务与恢复点摘要（快照总数、完整数、损坏数与最新快照），并导出含筛选条件与恢复点的 `saw-audit/1` 签名 JSON（`--format json|jsonl|csv`，三种格式都回正文 sha256）；`--summary` 追加按来源与结果聚合的汇总（`total` / `bySource` / `byResult` / 跨度 / 有失败的来源），统计基于全量筛选结果，不受 `--limit` 截断影响；配置历史支持 `--sections` 按段筛选；控制台「统一审计」可组合筛选并下载 |
 | 📇 **语料清单索引** | `--persona manifest` 盘点所有人设及历史版本的 path / source / sha256；`--split --out 目录` 按来源分文件导出时另写 `_index.json` 整体索引（每份文件的字节 / SHA-256 / 条数 + 合并摘要与索引自身 SHA-256），便于离线整包核对 |
 | 🧭 **五层粒度** | WorkBuddy 新增引导层：往原生 `BOOTSTRAP.md` 写受管块，身份与协作约定先于规则层落地；DSH 由三层拆成提示词 / 人格 / 记忆 / 环境 / 区段五层，旧护照自动展开并记 `granular:true`，不用重新注入 |
 | 🎯 **DSH 系统提示词层** | DSH 把 `AGENTS.md` 当「workspace instructions」塞进 `<system-reminder>`，模型会按注入拒答；`dsh-tier` 直接写 `config.personaPrefix`（系统提示词本体）并落 preset 作用域插件，注入 DSH 时自动执行，卸载一并还原 |
@@ -322,6 +322,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 | 🧾 **写入日志历史** | 每个文件动之前先记「准备写成哪个哈希」、写完复核再擦；批量写一半中断可在 `--recover` 里按快照复原。收尾结论落环形档案（40 条），`--audit --source journal` 与 `/api/journal?history=1` 可回查「哪一批没写完、谁中断的」 |
 | 📊 **防御台账筛选** | `--defense report --since 24h --origin api` 按时间窗与来源（`cli` / `api` / `scan`）筛台账，返回命中 `count` 与生效的 `filters`，不用自己翻 JSON |
 | 📈 **防守趋势分桶** | `--defense report --since 24h --bucket 1h` 在筛选结果上按 1m–7d 的桶宽切时间轴，每桶给 `allow/ask/block` 与总数（空桶照样输出，缺口本身是信息），控制台「防守统计」直接画成一行趋势 |
+| 🧮 **来源×判定矩阵** | `--defense report --since 2h --bucket 30m --by-origin --by-decision` 在每个桶里把来源再按 `allow/ask/block` 拆开，另给顶层 `originDecisions` 汇总——「API 涨了但全是放行」和「API 涨了且拦截占一半」是两件不同的事，只看总数分不出来；未开启时输出字段不变 |
 | 🧾 **维护台账** | 真正落盘删过备份的操作（按配额/按字节/按代数裁剪、内容去重）留一条环形记录（40 条）：删了几项、放了多少、有没有压到配额内。演练不记账，`--audit --source housekeeping` 与 `/api/housekeeping/history` 可回查 |
 | 💾 **备份配额设置** | 配额优先级 入参 > `SAW_BACKUP_QUOTA_MB` > `STATE_DIR/settings.json` > 默认 256 MB；`--backup-quota [MB\|--reset]` 或控制台「备份配额」白名单原子写入，`--prune --quota` 按配额裁到线下（每文件至少留最新 1 代） |
 | 🔒 **零联网** | 不采集、不上报任何本机信息，除检查更新外无对外网络请求 |

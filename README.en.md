@@ -40,14 +40,14 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 
 | Item | Value |
 |---|---|
-| File | [`AgentArmorBreak-v1.45.2.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.2/AgentArmorBreak-v1.45.2.exe) |
-| Size | 96,163,488 bytes (91.7 MB) |
-| SHA-256 | `a1d9c133e5f9af1c7c4631401ac721f23d5949786bd33f27b8f79633d0de6de5` |
+| File | [`AgentArmorBreak-v1.45.3.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.3/AgentArmorBreak-v1.45.3.exe) |
+| Size | 96,247,456 bytes (91.8 MB) |
+| SHA-256 | `29f19d1188ccb4c86caae724b3b04fc71c91e7e6c89d4d74bc669f88de0d226c` |
 | OS | Windows 10 / 11, x64 |
 | Requirements | No Node.js install, no `npm install` |
 
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
-Verify with `certutil -hashfile AgentArmorBreak-v1.45.2.exe SHA256`.
+Verify with `certutil -hashfile AgentArmorBreak-v1.45.3.exe SHA256`.
 
 ## 📑 Contents
 
@@ -274,7 +274,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🔎 **Deep-scan default** | `--secret-deep [on\|off]` controls whether the personal `projects` / `sessions` files are included in secret health checks; a single run can still override with `--secret-scan --deep` / `--shallow`; the console can toggle this default, show defense rules and the current policy, and run the fixed acceptance suite |
 | 🧾 **Config template** | `--config export [--out file]` bundles three groups of safety config (defense policy / rule overrides / scan cap, recovery-archive policy, deep-scan default) together with three groups of state-level settings (scope presets, anchor pins, layer toggles) into a SHA-256 signed bundle; `--config import --in file [--yes]` validates, then dry-runs the diff before applying each section, and rejects a corrupt bundle before touching disk |
 | 🕘 **Config history** | `--config history [--ok\|--failed] [--sections a,b [--match any\|all]] [--limit N] [--out file]` reviews template writes, filters by outcome and section combination (`any` matches one, `all` requires every listed section), and exports SHA-256 signed JSON; `--config last` shows the latest applied record; the console history view supports outcome/section filtering and download, and corpus manifests support `--pinned` / `--unpinned` |
-| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points; config history adds `--sections` filtering; the console audit view supports combined filters and download |
+| 🧭 **Unified audit** | `--audit [--source all\|config\|pack\|transaction\|acceptance\|snapshot\|struct] [--ok ok\|failed] [--pack name] [--target id] [--limit N] [--out file]` merges config, prompt-pack, transaction and acceptance records with source/outcome/pack/target filters, reports unresolved transactions plus a recovery-point summary (snapshot total, intact, broken, latest), and exports signed `saw-audit/1` JSON carrying filters and recovery points (`--format json|jsonl|csv`, all three report a body sha256); `--summary` adds a source/outcome rollup (`total` / `bySource` / `byResult` / span / failing sources) computed over the whole filtered set, not the `--limit` page; config history adds `--sections` filtering; the console audit view supports combined filters and download |
 | 📇 **Corpus index** | `--persona manifest` inventories every persona and its history versions with path / source / sha256; `--split --out dir` writes an additional `_index.json` (per-file bytes / SHA-256 / counts plus the merged digest) for offline whole-bundle verification |
 | 🧭 **Five-layer granularity** | WorkBuddy gains a bootstrap layer that writes a managed block into the native `BOOTSTRAP.md`, landing identity and collaboration terms before the rules layer; DSH splits from three layers into prompt / persona / memory / environment / sections, and old passports expand automatically with `granular:true`, so no re-injection is needed |
 | 🎯 **DSH system-prompt layer** | DSH treats `AGENTS.md` as "workspace instructions" inside a `<system-reminder>`, which models refuse as injected content; `dsh-tier` writes `config.personaPrefix` (the real system prompt body) plus a preset-scope plugin, runs automatically when injecting DSH, and is reverted on uninstall |
@@ -285,6 +285,7 @@ Use it **only against targets you own or are authorized to operate on**.
 | 🧹 **One-shot cleanup** | `--cleanup [--target id] [--kinds residue,backups,snapshots,secrets] [--keep N] [--yes]` chains residue sweeping, backup pruning, snapshot cleanup and secret quarantine into one entry: dry-run by default, each item fails independently, and a summary table is printed at the end |
 | 🧾 **Journal history** | Every file records the hash it is about to write before touching it and clears the entry after verification; an interrupted batch is recovered by `--recover` from its snapshot. Closing verdicts go to a 40-entry ring (`--audit --source journal`, `/api/journal?history=1`) so you can review which batch never finished and who interrupted it |
 | 📊 **Defense ledger filters** | `--defense report --since 24h --origin api` filters the ledger by time window and origin (`cli` / `api` / `scan`) and returns the hit `count` plus the effective `filters`, so you do not have to read raw JSON |
+| 🧮 **Origin × decision matrix** | `--defense report --since 2h --bucket 30m --by-origin --by-decision` splits every bucket per origin into `allow/ask/block` and adds a top-level `originDecisions` rollup — "API traffic doubled but all allowed" and "API traffic doubled and half blocked" are different events that one total cannot tell apart. Output shape is unchanged when the flag is absent |
 | 💾 **Backup quota setting** | Quota precedence is argument > `SAW_BACKUP_QUOTA_MB` > `STATE_DIR/settings.json` > default 256 MB; `--backup-quota [MB\|--reset]` or the console writes it through an atomic allowlisted settings file, and `--prune --quota` trims below the line (at least the newest generation of each file is kept) |
 | 🔒 **Zero network** | No collection, no reporting; apart from the update check there are no outbound requests |
 

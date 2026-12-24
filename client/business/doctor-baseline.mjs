@@ -42,27 +42,75 @@ export const BASELINE_FIX_HINTS = Object.freeze({
 
 
 
-export function summarizeBaselineDiff(diff) {
+function normalizedCodes(value) {
+  if (value === undefined || value === null || value === '') return [];
+  const list = Array.isArray(value) ? value : String(value).split(',');
+  const codes = [...new Set(list.map(item => String(item).trim().toLowerCase()).filter(Boolean))];
+  if (codes.length > 32) throw new Error('基线增量最多同时筛选 32 个检查项');
+  for (const code of codes) if (code.length > 64) throw new Error('基线检查项名最长 64 个字符');
+  return codes;
+}
+
+
+
+export function summarizeBaselineDiff(diff, opts = {}) {
   if (!diff) return null;
-  const withHint = list => (Array.isArray(list) ? list : []).map(item => ({
-    key: item.key,
-    code: item.key ? String(item.key).split('|')[0] : null,
-    level: item.level || 'info',
-    from: item.from || null,
-    to: item.to || null,
-    title: String(item.title || ''),
-    hint: BASELINE_FIX_HINTS[String(item.key || '').split('|')[0]] || null,
-  }));
+  const codes = normalizedCodes(opts.codes);
+  const onlyBad = opts.onlyBad === true || opts.onlyBad === 'true';
+  const codeSet = codes.length ? new Set(codes) : null;
+  const withHint = list => (Array.isArray(list) ? list : []).map(item => {
+    const key = String(item.key || '');
+    const code = key ? key.split('|')[0] : null;
+    return {
+      key: item.key,
+      code,
+      level: item.level || 'info',
+      from: item.from || null,
+      to: item.to || null,
+      title: String(item.title || ''),
+      hint: BASELINE_FIX_HINTS[code || ''] || null,
+    };
+  }).filter(item => (codeSet ? codeSet.has(String(item.code || '').toLowerCase()) : true));
   const added = withHint(diff.added);
   const worsened = withHint(diff.worsened);
-  const improved = withHint(diff.improved);
-  const fixed = withHint(diff.fixed);
+  
+  const improved = onlyBad ? [] : withHint(diff.improved);
+  const fixed = onlyBad ? [] : withHint(diff.fixed);
+  
+  const perCode = new Map();
+  const note = (list, field) => {
+    for (const item of list) {
+      const code = String(item.code || 'unknown');
+      const slot = perCode.get(code) || { code, added: 0, worsened: 0, improved: 0, fixed: 0, level: 'info', hint: null };
+      slot[field] += 1;
+      if (field === 'added' || field === 'worsened') {
+        const before = LEVEL_ORDER[slot.level] ?? 0;
+        const now = LEVEL_ORDER[item.level] ?? 0;
+        if (now > before) slot.level = item.level;
+      }
+      if (!slot.hint) slot.hint = item.hint || null;
+      perCode.set(code, slot);
+    }
+  };
+  note(added, 'added');
+  note(worsened, 'worsened');
+  note(improved, 'improved');
+  note(fixed, 'fixed');
+  const byCode = [...perCode.values()]
+    .sort((a, b) => (b.added + b.worsened) - (a.added + a.worsened)
+      || (LEVEL_ORDER[b.level] ?? 0) - (LEVEL_ORDER[a.level] ?? 0)
+      || a.code.localeCompare(b.code));
+  
+  const order = [...added, ...worsened]
+    .sort((a, b) => (LEVEL_ORDER[b.level] ?? 0) - (LEVEL_ORDER[a.level] ?? 0)
+      || String(a.code || '').localeCompare(String(b.code || '')));
   return {
     state: diff.state,
     broken: diff.state === 'broken' ? { reason: diff.reason || null, file: diff.file || null } : null,
     bindingDiff: Array.isArray(diff.bindingDiff) ? diff.bindingDiff : [],
     baselineAt: diff.baselineAt || null,
     baselineVersion: diff.baselineVersion || null,
+    filter: { codes, onlyBad },
     same: Number(diff.same) || 0,
     counts: {
       added: added.length,
@@ -71,7 +119,10 @@ export function summarizeBaselineDiff(diff) {
       fixed: fixed.length,
       
       addedBad: added.filter(item => item.level !== 'info').length,
+      actionNeeded: added.length + worsened.length,
     },
+    byCode,
+    order,
     added,
     worsened,
     improved,

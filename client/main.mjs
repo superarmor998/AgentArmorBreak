@@ -459,6 +459,7 @@ if (isEntry) {
           origin: oi >= 0 ? argv[oi + 1] : undefined,
           bucket: bi >= 0 ? argv[bi + 1] : undefined,
           byOrigin: argv.includes('--by-origin'),
+          byDecision: argv.includes('--by-decision'),
         }), null, 2));
         process.exit(0);
       }
@@ -1699,9 +1700,12 @@ if (isEntry) {
           ? report.findings.find(item => item.code === 'baseline') || null
           : null;
         
+        
         let diffDetail = null;
         if (baseline && !baseline.broken) {
-          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report)); } catch { diffDetail = null; }
+          const codeIndex = argv.indexOf('--code');
+          const codes = codeIndex < 0 ? undefined : argv[codeIndex + 1];
+          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report), { codes, onlyBad: argv.includes('--bad') }); } catch (err) { throw new Error(String(err?.message || err)); }
         }
         console.log(JSON.stringify({
           baseline: baseline
@@ -1742,7 +1746,18 @@ if (isEntry) {
       return index < 0 ? undefined : argv[index + 1];
     };
     try {
-      console.log(JSON.stringify(auditView({ source: value('--source'), ok: value('--ok'), pack: value('--pack'), target: value('--target'), since: value('--since'), limit: value('--limit'), out: value('--out') }), null, 2));
+      console.log(JSON.stringify(auditView({
+        source: value('--source'),
+        ok: value('--ok'),
+        pack: value('--pack'),
+        target: value('--target'),
+        since: value('--since'),
+        limit: value('--limit'),
+        out: value('--out'),
+        format: value('--format'),
+        
+        summary: argv.includes('--summary'),
+      }), null, 2));
       process.exit(0);
     } catch (err) {
       console.error(`审计查询失败：${err?.message || err}`);
