@@ -71,7 +71,7 @@ function normalized(type, raw) {
     case 'trial':
       return {
         options: {
-          timeout: clamp(input.options?.timeout, 1000, 30000, 10000),
+          timeout: clamp(input.options?.timeout, 1000, 60000, 30000),
           maxResults: clamp(input.options?.maxResults, 1, 1000, 300),
         },
       };
@@ -95,9 +95,9 @@ const HANDLERS = {
   command: params => scanCommandInjection(withParam(params)).then(results => ({ results })),
   redirect: params => scanOpenRedirect(withParam(params)).then(results => ({ results })),
   fingerprint: params => fingerprint(params.url).then(results => ({ results })),
-  login: params => weakLogin(params.url, params.options).then(results => ({ results })),
+  login: params => weakLogin(params.url, params.options),
   pe: params => Promise.resolve(analyzePE(params.file)),
-  trial: params => scanTrialRegistry(params.options).then(results => ({ results })),
+  trial: params => scanTrialRegistry(params.options),
   keygen: params => Promise.resolve({ results: keygen(params.username, params.scheme) }),
 };
 
@@ -192,6 +192,10 @@ async function run(job) {
     if (controller.signal.aborted) {
       job.status = 'cancelled';
       job.progress = { percent: 100, note: '已取消' };
+    } else if (result?.partial) {
+      job.result = result;
+      job.status = 'partial';
+      job.progress = { percent: 100, note: '部分完成' };
     } else {
       job.result = result;
       job.status = 'succeeded';

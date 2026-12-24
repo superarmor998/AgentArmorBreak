@@ -31,11 +31,21 @@ function writeAll(state) {
 
 
 
+
+function normalizedDisabled(target, entry) {
+  const list = Array.isArray(entry?.disabled) ? entry.disabled.map(String) : [];
+  if (target.id === 'dsh' && entry && entry.granular !== true && list.includes('persona')) {
+    list.push('memory', 'profile');
+  }
+  const known = new Set(target.layers.map(item => item.id));
+  return [...new Set(list.filter(id => known.has(id)))];
+}
+
+
+
 export function disabledLayers(targetId = 'wb') {
   const entry = readAll().targets[targetId];
-  const list = Array.isArray(entry?.disabled) ? entry.disabled.map(String) : [];
-  const known = new Set(targetById(targetId).layers.map(item => item.id));
-  return [...new Set(list.filter(id => known.has(id)))];
+  return normalizedDisabled(targetById(targetId), entry);
 }
 
 export function layerToggleState(targetId = 'wb') {
@@ -70,7 +80,13 @@ export function setLayerEnabled(targetId, layerId, enabled) {
     throw new Error('至少要保留一层可用：全部停用等于不写入，请改用「还原」。');
   }
   const disabled = target.layers.filter(item => off.has(item.id)).map(item => item.id);
-  if (disabled.length) state.targets[target.id] = { disabled, at: new Date().toISOString() };
+  if (disabled.length) {
+    state.targets[target.id] = {
+      disabled,
+      at: new Date().toISOString(),
+      ...(target.id === 'dsh' ? { granular: true } : {}),
+    };
+  }
   else delete state.targets[target.id];
   writeAll(state);
   return { ...layerToggleState(target.id), changed: meta.id, changedTo: Boolean(enabled) };
@@ -90,9 +106,14 @@ export function layersState() {
   const targets = {};
   for (const [tid, entry] of Object.entries(state.targets)) {
     try {
-      const known = new Set(targetById(tid).layers.map(item => item.id));
-      const disabled = (Array.isArray(entry?.disabled) ? entry.disabled.map(String) : []).filter(id => known.has(id));
-      if (disabled.length) targets[tid] = { disabled };
+      const target = targetById(tid);
+      const disabled = normalizedDisabled(target, entry);
+      if (disabled.length) {
+        targets[tid] = {
+          disabled,
+          ...(target.id === 'dsh' ? { granular: true } : {}),
+        };
+      }
     } catch { }
   }
   return { targets };
@@ -103,10 +124,13 @@ export function layersRestore(input) {
   for (const [tid, entry] of Object.entries(input?.targets || {})) {
     try {
       const meta = targetById(tid);
-      const known = new Set(meta.layers.map(item => item.id));
-      const disabled = [...new Set((Array.isArray(entry?.disabled) ? entry.disabled.map(String) : []).filter(id => known.has(id)))];
+      const disabled = normalizedDisabled(meta, entry);
       if (!disabled.length || disabled.length >= meta.layers.length) continue;
-      state.targets[tid] = { disabled, at: entry?.at || new Date().toISOString() };
+      state.targets[tid] = {
+        disabled,
+        at: entry?.at || new Date().toISOString(),
+        ...(meta.id === 'dsh' ? { granular: true } : {}),
+      };
     } catch { }
   }
   writeAll(state);

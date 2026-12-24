@@ -1,6 +1,6 @@
 {
   "name": "agentarmorbreak",
-  "version": "1.40.0",
+  "version": "1.43.0",
   "license": "MIT",
   "type": "module",
   "description": "AgentArmorBreak：WorkBuddy 与 DeepSeek Harness 的本地提示词破甲编排工具（系统层载体替换、分层注入、启动重打、三态自证、身份清洗、网关改写、质量门禁）",

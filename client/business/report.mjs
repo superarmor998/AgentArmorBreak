@@ -20,7 +20,11 @@ function fromResults(type, results) {
         if (item.open) out.push(finding(SENSITIVE_PORTS.has(item.port) ? 'medium' : 'info', 'open-port', `tcp/${item.port}`, `端口 ${item.port} 开放`, { port: item.port }));
         break;
       case 'dirs':
-        if (item.status) out.push(finding(SENSITIVE_PATHS.test(item.path) ? 'high' : 'info', 'exposed-path', item.url || item.path, `HTTP ${item.status} · ${item.path}`));
+        if (item.status) {
+          const readable = item.status >= 200 && item.status < 300;
+          const high = readable && SENSITIVE_PATHS.test(item.path);
+          out.push(finding(high ? 'high' : 'info', readable ? 'exposed-path' : 'http-redirect', item.url || item.path, `HTTP ${item.status} · ${item.path}`));
+        }
         break;
       case 'sqli':
         out.push(finding('high', 'sql-injection', item.url, `${item.type || 'unknown'} · ${item.evidence || ''}`, { parameter: item.parameter }));

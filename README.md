@@ -33,14 +33,14 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | [`AgentArmorBreak-v1.40.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.40.0/AgentArmorBreak-v1.40.0.exe) |
-| 体积 | 95,777,440 字节（91.2 MB） |
-| SHA-256 | `6fcfa2e147cf7eff9d2b9293c82ef6189d58535fa33002a0bf8ba0206a016a12` |
+| 文件 | [`AgentArmorBreak-v1.43.0.exe`](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.43.0/AgentArmorBreak-v1.43.0.exe) |
+| 体积 | 95,939,744 字节（91.5 MB） |
+| SHA-256 | `274c1f0d83e9d78808db836a196a5331446367124d807a3d9e468224bcf73dc2` |
 | 系统 | Windows 10 / 11，x64 |
 | 依赖 | 无需安装 Node.js，无需 `npm install` |
 
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
-校验：`certutil -hashfile AgentArmorBreak-v1.40.0.exe SHA256`。
+校验：`certutil -hashfile AgentArmorBreak-v1.43.0.exe SHA256`。
 
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成

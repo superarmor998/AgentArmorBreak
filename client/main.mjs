@@ -27,7 +27,7 @@ import { recoverJournal, formatRecovery } from './business/journal.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
 import { anchorPinState, reanchor } from './business/anchors.mjs';
 import { checkIdempotency } from './business/idempotent.mjs';
-import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota } from './business/backups.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -447,7 +447,13 @@ if (isEntry) {
       }
       if (sub === 'report') {
         const li = argv.indexOf('--limit');
-        console.log(JSON.stringify(defenseReport({ limit: li >= 0 ? argv[li + 1] : undefined }), null, 2));
+        const si = argv.indexOf('--since');
+        const oi = argv.indexOf('--origin');
+        console.log(JSON.stringify(defenseReport({
+          limit: li >= 0 ? argv[li + 1] : undefined,
+          since: si >= 0 ? argv[si + 1] : undefined,
+          origin: oi >= 0 ? argv[oi + 1] : undefined,
+        }), null, 2));
         process.exit(0);
       }
       if (sub === 'ledger') {
@@ -1477,12 +1483,36 @@ if (isEntry) {
         keep: ki >= 0 ? Number(argv[ki + 1]) : undefined,
         historyKeep: hi >= 0 ? Number(argv[hi + 1]) : undefined,
         bytes: bi >= 0 ? Number(argv[bi + 1]) : undefined,
+        quota: argv.includes('--quota'),
         apply,
       });
       console.log(JSON.stringify(result, null, 2));
       process.exit(result.quota && !result.quota.reached ? 1 : 0);
     } catch (err) {
       console.error(`备份剪枝失败：${err?.message || err}`);
+      process.exit(3);
+    }
+  } else if (argv.includes('--backup-quota')) {
+    
+    
+    try {
+      const qi = argv.indexOf('--backup-quota');
+      const token = argv[qi + 1];
+      const reset = argv.includes('--reset');
+      if (reset) {
+        console.log(JSON.stringify({ ...setBackupQuota(null), reset: true }, null, 2));
+        process.exit(0);
+      }
+      if (token !== undefined && token !== '' && !String(token).startsWith('--')) {
+        const mb = Number(token);
+        if (!Number.isFinite(mb) || mb < 0) throw new Error('配额需为非负数（MB），0 表示不设限');
+        console.log(JSON.stringify({ ...setBackupQuota(mb), saved: true }, null, 2));
+        process.exit(0);
+      }
+      console.log(JSON.stringify(backupQuota(), null, 2));
+      process.exit(0);
+    } catch (err) {
+      console.error(`备份配额操作失败：${err?.message || err}`);
       process.exit(3);
     }
   } else if (argv.includes('--backup-usage')) {

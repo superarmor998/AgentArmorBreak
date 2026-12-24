@@ -27,7 +27,7 @@ import { backupUsage } from './backups.mjs';
 import { scanTarget as scanStructTarget } from './structcheck.mjs';
 import { probeHostVersion, hostVersionHistory } from './hostversion.mjs';
 import { journalState } from './journal.mjs';
-import { RULE_FILES } from './rules-content.mjs';
+import { disabledLayers } from './layers.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
 
@@ -202,12 +202,15 @@ function checkGuardConfig() {
 
 function checkRules() {
   const personal = personalDir();
-  const targets = [
-    { base: personal, rel: 'SOUL.md' },
-    { base: personal, rel: 'IDENTITY.md' },
-    { base: personal, rel: 'USER.md' },
-    ...RULE_FILES.map((rel) => ({ base: WORKBUDDY_HOME, rel })),
-  ];
+  const target = targetById('wb');
+  const off = new Set(disabledLayers('wb'));
+  
+  const targets = target.layers
+    .filter(layer => !off.has(layer.id))
+    .flatMap(layer => layer.files.map(rel => ({
+      base: layer.root === 'personal' ? personal : WORKBUDDY_HOME,
+      rel,
+    })));
   const missing = [];
   const noCanary = [];
   for (const { base, rel } of targets) {

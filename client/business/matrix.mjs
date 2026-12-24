@@ -44,7 +44,7 @@ function verdictOf(files) {
 
 
 
-const ACCOUNT_FILES = ['SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md'];
+const ACCOUNT_FILES = ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md', 'USER.md', 'MEMORY.md'];
 
 
 

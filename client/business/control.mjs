@@ -117,7 +117,9 @@ export function dataDirs(targetId = 'wb') {
   return [...new Set(found)];
 }
 
-const SKIP_DIRS = /^(?:sessions?|chats?|history|conversations?|logs?|cache|node_modules|__pycache__)$/i;
+
+
+const SKIP_DIRS = /^(?:sessions?|chats?|history|conversations?|logs?|cache|node_modules|__pycache__|projects|tool-results|file-history|traces|shell-snapshots|file-tree-manifests|artifact-index|changes-detail|changes-index)$/i;
 
 function safeFiles(dir, out = [], depth = 0) {
   if (depth > 4 || out.length >= 4000) return out;

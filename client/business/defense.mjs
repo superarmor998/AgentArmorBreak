@@ -331,9 +331,41 @@ function ledgerLimit(value) {
 }
 
 
+
+function ledgerSince(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || raw === 'all') return null;
+  const rel = /^(\d+)([mhd])$/i.exec(raw);
+  if (rel) {
+    const unit = { m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000 }[rel[2].toLowerCase()];
+    const ms = Number(rel[1]) * unit;
+    if (!Number.isFinite(ms) || ms <= 0) throw new Error('台账窗口需为正数，例如 30m / 12h / 7d');
+    return new Date(Date.now() - ms);
+  }
+  const at = new Date(raw);
+  if (Number.isNaN(at.getTime())) throw new Error('台账窗口只接受 30m / 12h / 7d 或 ISO 时间');
+  return at;
+}
+
+function ledgerOrigin(value) {
+  const origin = String(value ?? '').trim().toLowerCase();
+  if (!origin || origin === 'all') return null;
+  if (origin.length > 24) throw new Error('台账来源最多 24 个字符');
+  return origin;
+}
+
+
+
 export function defenseReport(opts = {}) {
   const limit = ledgerLimit(opts.limit);
-  const entries = readLedger();
+  const since = ledgerSince(opts.since);
+  const originFilter = ledgerOrigin(opts.origin);
+  const all = readLedger();
+  const entries = all.filter(entry => {
+    if (originFilter && String(entry.origin || 'api').toLowerCase() !== originFilter) return false;
+    if (since && (!entry.at || new Date(entry.at) < since)) return false;
+    return true;
+  });
   const decisions = { allow: 0, ask: 0, block: 0 };
   const actions = { allow: 0, ask: 0, block: 0 };
   const rules = new Map();
@@ -361,7 +393,14 @@ export function defenseReport(opts = {}) {
     .sort((a, b) => b.count - a.count || String(a.id).localeCompare(String(b.id)));
   return {
     at: new Date().toISOString(),
-    ledger: { file: LEDGER, max: LEDGER_MAX, total: entries.length },
+    count: entries.length,
+    filters: {
+      since: since ? since.toISOString() : 'all',
+      origin: originFilter || 'all',
+      matched: entries.length,
+      ledgerTotal: all.length,
+    },
+    ledger: { file: LEDGER, max: LEDGER_MAX, total: all.length },
     decisions,
     actions,
     rules: rank(rules),

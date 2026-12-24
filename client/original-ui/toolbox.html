@@ -16,7 +16,13 @@
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="/" aria-label="返回本地控制台工作台">
-          <span class="brand-mark" data-icon="shield" data-size="21"></span>
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="28" height="28">
+              <path d="M7 8h12l5 7-5 7H7l5-7z" fill="var(--accent)"/>
+              <path d="M17 18h12l5 7-5 7H17l5-7z" fill="var(--paper)"/>
+              <path d="M12 11h2M22 24h2" stroke="var(--ink)" stroke-width="2" stroke-linecap="square"/>
+            </svg>
+          </span>
           <span class="brand-text">
             <span class="brand-name">提示词配置工作台</span>
             <span class="brand-sub">作业工具箱</span>
@@ -40,12 +46,13 @@
 
     <main class="app tb-app">
       <section class="tb-hero">
-        <div>
+        <div class="tb-hero-copy">
           <p class="eyebrow">TOOLBOX / 作业工具</p>
-          <h1 class="tb-title">作业工具箱</h1>
+          <h1 class="tb-title">作业<br /><span>工具箱</span></h1>
           <p class="lede">九个动作，统一投递到后台任务队列。填一个目标，点一次按钮；长任务可离开页面，结果留在任务列表里。</p>
         </div>
         <div class="tb-hero-stat">
+          <span class="tb-stat-mark" aria-hidden="true">∎</span>
           <p class="kpi-value" id="tb-total">0</p>
           <p class="kpi-label">本页已投递任务</p>
         </div>
@@ -70,7 +77,7 @@
       </section>
 
       <div class="grid-2 section">
-        <section class="panel" aria-labelledby="remote-title">
+        <section class="panel tb-remote-panel" aria-labelledby="remote-title">
           <div class="panel-head">
             <span class="index">02</span>
             <div>
@@ -108,7 +115,7 @@
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="local-title">
+        <section class="panel tb-local-panel" aria-labelledby="local-title">
           <div class="panel-head">
             <span class="index">03</span>
             <div>
@@ -119,19 +126,19 @@
 
           <div class="tb-local">
             <div class="tb-local-item">
-              <div>
+              <div class="tb-local-head">
                 <p class="tb-local-title">样本体检</p>
                 <p class="tb-local-sub">看架构、壳、反调试与许可检测。</p>
               </div>
               <div class="tb-inline">
                 <label class="sr-only" for="tb-file">样本路径</label>
                 <input id="tb-file" type="text" placeholder="D:\样本\目标.exe" autocomplete="off" spellcheck="false" />
-                <button class="btn" type="button" data-tool="pe">开始看</button>
+                <button class="btn primary" type="button" data-tool="pe"><span data-icon="file" data-size="14"></span>开始看</button>
               </div>
             </div>
 
             <div class="tb-local-item">
-              <div>
+              <div class="tb-local-head">
                 <p class="tb-local-title">注册码演算</p>
                 <p class="tb-local-sub">按用户名生成五个候选码；不确定算法就选第一项。</p>
               </div>
@@ -145,17 +152,17 @@
                   <option value="base32">base32</option>
                   <option value="datecode">datecode</option>
                 </select>
-                <button class="btn" type="button" data-tool="keygen">算五个</button>
+                <button class="btn primary" type="button" data-tool="keygen"><span data-icon="key" data-size="14"></span>算五个</button>
               </div>
             </div>
 
             <div class="tb-local-item">
-              <div>
+              <div class="tb-local-head">
                 <p class="tb-local-title">试用记录</p>
                 <p class="tb-local-sub">翻注册表里带 trial / expire / 到期的键值，只读。</p>
               </div>
               <div class="tb-inline">
-                <button class="btn" type="button" data-tool="trial">开始翻</button>
+                <button class="btn primary" type="button" data-tool="trial"><span data-icon="search" data-size="14"></span>开始翻</button>
               </div>
             </div>
           </div>
@@ -174,9 +181,8 @@
         </div>
 
         <div class="progress" aria-hidden="true"><span id="tb-progress-bar"></span></div>
-
         <div class="tb-joblist" id="tb-jobs" aria-live="polite">
-          <p class="muted tb-jobempty">还没有任务。</p>
+            <p class="muted tb-jobempty">还没有任务。</p>
         </div>
 
         <div class="tb-result-head">

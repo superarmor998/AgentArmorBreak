@@ -21,10 +21,10 @@ import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
 import { changePreview } from './business/diffview.mjs';
 import { scanPath as scanStructPath, scanTarget as scanStructTarget, structCheckHistory } from './business/structcheck.mjs';
 import { hostVersionAll, hostVersionHistory, probeHostVersion } from './business/hostversion.mjs';
-import { journalState } from './business/journal.mjs';
+import { journalState, journalHistory } from './business/journal.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
-import { backupUsage, dedupeBackups, pruneBackups } from './business/backups.mjs';
+import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota } from './business/backups.mjs';
 import { purgeResidue, scanResidue } from './business/residue.mjs';
 import { injectionEvidence } from './business/evidence.mjs';
 import { coverageMatrix, coverageMatrixAll } from './business/matrix.mjs';
@@ -348,6 +348,9 @@ export function createConsoleServer(opts = {}) {
     }
     
     if (pathname === '/api/journal' && method === 'GET') {
+      if (url.searchParams.get('history') === '1') {
+        return sendJson(res, await guard(() => journalHistory(Number(url.searchParams.get('limit') || 20))));
+      }
       return sendJson(res, await guard(() => journalState()));
     }
     if (pathname === '/api/injection/inject' && method === 'POST') {
@@ -421,7 +424,7 @@ export function createConsoleServer(opts = {}) {
       if (body.action === 'intel') return sendJson(res, intelReport());
       if (body.action === 'report') {
         try {
-          return sendJson(res, defenseReport({ limit: body.limit }));
+          return sendJson(res, defenseReport({ limit: body.limit, since: body.since, origin: body.origin }));
         } catch (error) {
           throw new HttpError(400, String(error?.message || error), 'BAD_LIMIT');
         }
@@ -913,6 +916,21 @@ export function createConsoleServer(opts = {}) {
     if (pathname === '/api/housekeeping/backups' && method === 'GET') {
       return sendJson(res, await guard(() => backupUsage()));
     }
+    if (pathname === '/api/housekeeping/quota' && method === 'GET') {
+      return sendJson(res, backupQuota());
+    }
+    if (pathname === '/api/housekeeping/quota' && method === 'POST') {
+      const body = await readJson(req);
+      try {
+        const mb = body.mb === null || body.mb === undefined || body.mb === '' ? null : Number(body.mb);
+        const result = setBackupQuota(mb);
+        audit('backup-quota', { mb: result.mb, source: result.source });
+        event('prune', `备份配额已设为 ${result.mb ? result.mb + ' MB' : '不设限'}`, 'info');
+        return sendJson(res, result);
+      } catch (error) {
+        throw new HttpError(400, String(error?.message || error), 'BAD_QUOTA');
+      }
+    }
     if (pathname === '/api/housekeeping/dedupe' && method === 'POST') {
       const body = await readJson(req);
       const apply = Boolean(body.apply);
@@ -961,6 +979,7 @@ export function createConsoleServer(opts = {}) {
         keep: body.keep,
         historyKeep: body.historyKeep,
         bytes: body.bytes,
+        quota: body.quota === true,
         apply,
       }));
       audit('backup-prune', { apply, keep: result.keep, bytes: result.bytes || null, freedBytes: result.freedBytes, deleted: result.targets.reduce((n, t) => n + t.deleted.length, 0) });
@@ -1216,7 +1235,8 @@ export function createConsoleServer(opts = {}) {
       const [type, map] = legacy[pathname];
       const body = await readJson(req);
       const data = await guard(() => runDirect(type, map(body)));
-      if (pathname === '/api/scan/trial') return sendJson(res, data.results || []);
+      
+      if (pathname === '/api/scan/trial') return sendJson(res, data);
       return sendJson(res, data);
     }
 

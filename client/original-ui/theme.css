@@ -1,55 +1,56 @@
 :root {
-  color-scheme: dark;
-  --bg: #05060a;
-  --surface: #0c1019;
-  --surface-2: #131926;
-  --surface-3: #1b2331;
-  --ink: #f3f5fb;
-  --ink-2: #cdd4e6;
-  --muted: #8e97ad;
-  --faint: #5d6679;
-  --line: #242c3d;
-  --line-2: #35405a;
-  --accent: #8b7cff;
-  --accent-2: #7a6dff;
-  --accent-deep: #b7acff;
-  --accent-soft: #1c1838;
-  --accent-ink: #f3f5fb;
-  --ok: #34d399;
-  --ok-soft: #0d2e25;
-  --warn: #fbbf24;
-  --warn-soft: #2e2410;
-  --danger: #f87171;
-  --danger-soft: #2e1515;
-  --info: #22d3ee;
-  --info-soft: #0b2733;
-  --radius: 20px;
-  --radius-md: 14px;
-  --radius-sm: 10px;
-  --radius-xs: 8px;
-  --shadow-sm: 0 1px 2px rgba(5, 6, 10, .5);
-  --shadow-md: 0 10px 30px -14px rgba(5, 6, 10, .8);
-  --shadow-lg: 0 26px 60px -26px rgba(5, 6, 10, .9);
+  color-scheme: light;
+  --bg: #f3efe6;
+  --paper: #fffdf8;
+  --surface: #fffdf8;
+  --surface-2: #f8f3e9;
+  --surface-3: #eee6d7;
+  --ink: #17222b;
+  --ink-2: #33434d;
+  --muted: #66757b;
+  --faint: #919b9a;
+  --line: #ddd4c4;
+  --line-2: #b9af9e;
+  --line-strong: #26343d;
+  --accent: #d8512f;
+  --accent-2: #bd3f20;
+  --accent-deep: #8d2f18;
+  --accent-soft: #fbe8de;
+  --accent-ink: #fffaf4;
+  --ok: #146f64;
+  --ok-soft: #e1f1ed;
+  --warn: #aa7014;
+  --warn-soft: #f9edcf;
+  --danger: #ad3434;
+  --danger-soft: #f8e2df;
+  --info: #2d6172;
+  --info-soft: #e5eff2;
+  --radius: 14px;
+  --radius-md: 10px;
+  --radius-sm: 7px;
+  --radius-xs: 4px;
+  --shadow-sm: 0 1px 0 rgba(23, 34, 43, .10);
+  --shadow-md: 4px 4px 0 rgba(23, 34, 43, .10);
+  --shadow-lg: 7px 7px 0 rgba(23, 34, 43, .12);
   --font-ui:
-    "MiSans",
     "HarmonyOS Sans SC",
+    "Microsoft YaHei UI",
     "PingFang SC",
-    "Microsoft YaHei",
+    "Segoe UI",
     system-ui,
-    -apple-system,
     sans-serif;
   --font-display:
-    "MiSans",
-    "HarmonyOS Sans SC",
-    "PingFang SC",
-    "Microsoft YaHei",
-    system-ui,
-    -apple-system,
-    sans-serif;
+    "Source Han Serif SC",
+    "Noto Serif SC",
+    "Songti SC",
+    "STSong",
+    Georgia,
+    serif;
   --font-mono:
-    "JetBrains Mono",
     "Cascadia Mono",
+    "JetBrains Mono",
     Consolas,
+    "SFMono-Regular",
     ui-monospace,
     monospace;
 }

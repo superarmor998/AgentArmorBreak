@@ -44,10 +44,26 @@
   }
 
   function formatResult(type, job) {
-    if (job.status !== 'succeeded') {
+    if (!['succeeded', 'partial'].includes(job.status)) {
       return `${jobStatusLabel(job.status)}${job.error ? `：${job.error}` : ''}`;
     }
     const data = job.result;
+    if (type === 'login' && data && !Array.isArray(data)) {
+      const successful = Array.isArray(data.results) ? data.results.length : 0;
+      const errorCount = Array.isArray(data.errors) ? data.errors.length : 0;
+      const head = data.skipped
+        ? `跳过口令尝试：${data.reason || '未发现可识别的 POST 登录表单'}`
+        : `尝试 ${data.attempted || 0} 次 · 确认成功 ${successful} · 普通失败 ${data.failed || 0}${errorCount ? ` · 请求错误 ${errorCount}` : ''}`;
+      const body = JSON.stringify(data, null, 2);
+      return `${head}\n${body.length > 24000 ? `${body.slice(0, 24000)}\n…已截断…` : body}`;
+    }
+    if (type === 'trial' && data && !Array.isArray(data)) {
+      const hits = Array.isArray(data.results) ? data.results.length : 0;
+      const errors = Array.isArray(data.errors) ? data.errors.length : 0;
+      const head = `有效命中 ${hits} 条 · 查询错误 ${errors} 项${data.partial ? ' · 部分结果' : ''}`;
+      const body = JSON.stringify(data, null, 2);
+      return `${head}\n${body.length > 24000 ? `${body.slice(0, 24000)}\n…已截断…` : body}`;
+    }
     if (type === 'oneclick' && data?.tasks) {
       const parts = [`目标 ${data.target} · 总耗时 ${fmtDuration(data.elapsed)}`];
       for (const [name, task] of Object.entries(data.tasks)) {
@@ -75,7 +91,7 @@
       const job = await api(`/jobs/${id}`);
       const progress = job.progress || {};
       setProgress(progress.percent || 0, `${job.type} · ${progress.note || jobStatusLabel(job.status)}`);
-      if (['succeeded', 'failed', 'cancelled', 'interrupted'].includes(job.status)) return job;
+      if (['succeeded', 'partial', 'failed', 'cancelled', 'interrupted'].includes(job.status)) return job;
       await sleep(650);
     }
     throw new Error('任务等待超时，可稍后到任务列表查看');
@@ -89,7 +105,7 @@
     append(label, `已投递 · ${job.id}`);
     const done = await waitJob(job.id);
     append(`${label} · ${jobStatusLabel(done.status)}`, formatResult(type, done));
-    if (done.status === 'succeeded') lastJobId = done.id;
+    if (['succeeded', 'partial'].includes(done.status)) lastJobId = done.id;
     return done;
   }
 
@@ -99,8 +115,8 @@
     setBusy(button, true);
     setStatus(`${label}执行中`, 'info');
     try {
-      await execute(type, params, label);
-      setStatus('已完成', 'ok');
+      const done = await execute(type, params, label);
+      setStatus(done.status === 'partial' ? '部分完成' : '已完成', done.status === 'partial' ? 'warn' : 'ok');
     } catch (error) {
       append(`${label} · 失败`, error.message);
       setStatus('失败', 'error');

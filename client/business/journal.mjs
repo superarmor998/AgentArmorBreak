@@ -15,7 +15,9 @@ import path from 'node:path';
 import { STATE_DIR } from './config.mjs';
 
 const JOURNAL_FILE = path.join(STATE_DIR, 'write-journal.json');
+const HISTORY_FILE = path.join(STATE_DIR, 'journal-history.json');
 const MAX_ENTRIES = 64;
+const MAX_HISTORY = 40;
 const STALE_MS = 24 * 60 * 60 * 1000;
 
 function shaFile(file) {
@@ -80,6 +82,44 @@ export function journalBegin({ file, rel, target, afterSha, snapshot, existed })
   return { ok, run, pending: entries.length };
 }
 
+
+
+
+function appendHistory(record) {
+  let items = [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    items = Array.isArray(raw && raw.items) ? raw.items.filter(item => item && typeof item === 'object') : [];
+  } catch { items = []; }
+  items.push(record);
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const body = `${JSON.stringify({ schema: 'saw-journal-history/1', max: MAX_HISTORY, items: items.slice(-MAX_HISTORY) }, null, 2)}\n`;
+    const temp = `${HISTORY_FILE}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(temp, body, 'utf8');
+    fs.renameSync(temp, HISTORY_FILE);
+  } catch {
+    
+  }
+}
+
+export function journalHistory(limit = 20) {
+  let items = [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    items = Array.isArray(raw && raw.items) ? raw.items.filter(item => item && typeof item === 'object') : [];
+  } catch { items = []; }
+  const num = Number(limit);
+  const take = Number.isInteger(num) && num > 0 ? Math.min(num, MAX_HISTORY) : 20;
+  return {
+    schema: 'saw-journal-history/1',
+    file: HISTORY_FILE,
+    max: MAX_HISTORY,
+    total: items.length,
+    items: items.slice(-take).reverse(),
+  };
+}
+
 export function journalFinish(file) {
   const journal = readJournal();
   const entries = journal.entries.filter(item => item.file !== file);
@@ -90,6 +130,11 @@ export function journalFinish(file) {
 
 export function journalState() {
   const journal = readJournal();
+  let historyTotal = 0;
+  try {
+    const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+    historyTotal = Array.isArray(raw && raw.items) ? raw.items.length : 0;
+  } catch { historyTotal = 0; }
   return {
     schema: 'saw-write-journal/1',
     file: JOURNAL_FILE,
@@ -97,6 +142,7 @@ export function journalState() {
     run: journal.run,
     at: journal.at,
     count: journal.entries.length,
+    historyTotal,
     entries: journal.entries.map(item => ({
       rel: item.rel,
       target: item.target,
@@ -164,9 +210,21 @@ export function recoverJournal({ dryRun = true } = {}) {
     cleared: count('cleared'),
     unresolved: count('unresolved'),
   };
+  const at = new Date().toISOString();
+  
+  if (!dryRun && items.length) {
+    appendHistory({
+      at,
+      run: journal.run,
+      counts,
+      remaining,
+      ok: counts.unresolved === 0,
+      items: items.map(item => ({ rel: item.rel, action: item.action, note: String(item.note || '').slice(0, 120) })),
+    });
+  }
   return {
     schema: 'saw-write-recovery/1',
-    at: new Date().toISOString(),
+    at,
     present: true,
     dryRun,
     run: journal.run,

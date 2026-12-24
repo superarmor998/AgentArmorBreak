@@ -387,76 +387,185 @@ export async function fingerprint(input, options = {}) {
   return results;
 }
 
-async function loginRequest(base, username, password) {
-  const attempts = [
-    {
-      url: base,
-      options: { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ username, password }).toString() },
-    },
-    {
-      url: new URL('/j_spring_security_check', base),
-      options: { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ j_username: username, j_password: password }).toString() },
-    },
-  ];
-  let lastError = null;
-  for (const attempt of attempts) {
-    try {
-      const response = await request(attempt.url, { ...attempt.options, timeout: 4000, maxBytes: 65536, readBody: true });
-      const location = response.headers.location || '';
-      const body = response.body;
-      const failure = /(?:incorrect|invalid|failed|错误|失败|密码错误|用户名或密码|login(?:error| failed)|unauthorized)/i.test(body + location);
-      const successMarker = /(?:logout|log out|dashboard|welcome|退出登录|注销|用户中心)/i.test(body);
-      
-      
-      let redirectSuccess = false;
-      if ([302, 303].includes(response.status) && location) {
-        try {
-          const from = parseHttpUrl(attempt.url);
-          const to = new URL(location, from);
-          const schemeOnly = isSchemeUpgrade(from, to);
-          const rootToRoot = from.pathname === '/' && to.pathname === '/';
-          const loginLike = /login|signin|error|denied|forbidden/i.test(to.pathname + to.search);
-          redirectSuccess = !schemeOnly && !rootToRoot && !loginLike && to.host === from.host;
-        } catch { redirectSuccess = false; }
-      }
-      if ((response.status >= 200 && response.status < 300 && successMarker && !failure) || redirectSuccess) {
-        return { username, password, success: true, status: response.status, url: attempt.url.href, evidence: evidence(redirectSuccess ? location : body) };
-      }
-      if (response.status >= 300 && response.status < 400 && location && !redirectSuccess) {
-        return { username, password, success: false, status: response.status, url: attempt.url.href, evidence: `HTTP ${response.status} 跳转 ${evidence(location, 160)}，未确认登录成功` };
-      }
-      if (response.status < 400 && !failure) {
-        return { username, password, success: false, status: response.status, url: attempt.url.href, evidence: '未确认登录成功，保留人工复核' };
-      }
-      lastError = `HTTP ${response.status}`;    } catch (error) {
-      lastError = errorText(error);
-    }
+function decodeHtml(value) {
+  return String(value || '').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+}
+
+function tagAttributes(source) {
+  const attrs = {};
+  const text = String(source || '');
+  const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  let match;
+  while ((match = pattern.exec(text))) {
+    attrs[match[1].toLowerCase()] = decodeHtml(match[2] ?? match[3] ?? match[4] ?? '');
   }
-  return { username, password, success: false, error: lastError || '登录请求失败' };
+  return attrs;
+}
+
+
+
+export function discoverLoginForms(pageUrl, html) {
+  const forms = [];
+  const formPattern = /<form\b([^>]*)>([\s\S]*?)<\/form\s*>/gi;
+  let match;
+  while ((match = formPattern.exec(String(html || '')))) {
+    const attrs = tagAttributes(match[1]);
+    const method = String(attrs.method || 'get').toLowerCase();
+    if (method !== 'post') continue;
+    let actionUrl;
+    try {
+      actionUrl = new URL(attrs.action || pageUrl.href, pageUrl);
+    } catch {
+      continue;
+    }
+    if (!['http:', 'https:'].includes(actionUrl.protocol) || actionUrl.host !== pageUrl.host) continue;
+    if (pageUrl.protocol === 'https:' && actionUrl.protocol !== 'https:') continue;
+    const inputs = [];
+    const inputPattern = /<input\b([^>]*)>/gi;
+    let input;
+    while ((input = inputPattern.exec(match[2]))) {
+      const item = tagAttributes(input[1]);
+      if (!item.name) continue;
+      inputs.push({ name: item.name, type: String(item.type || 'text').toLowerCase(), value: item.value || '' });
+    }
+    const pass = inputs.find(item => item.type === 'password');
+    if (!pass) continue;
+    const user = inputs.find(item => ['text', 'email', 'tel'].includes(item.type)
+      && /(?:user|login|account|email|uname|uid|j_username)/i.test(item.name))
+      || inputs.find(item => item.type === 'email')
+      || inputs.find(item => item.type === 'text');
+    if (!user) continue;
+    forms.push({
+      action: actionUrl.href,
+      host: actionUrl.host,
+      userField: user.name,
+      passField: pass.name,
+      hidden: inputs.filter(item => item.type === 'hidden' && item.name !== user.name && item.name !== pass.name).map(item => [item.name, item.value]),
+    });
+  }
+  return forms;
+}
+
+async function fetchLoginPage(start, timeout) {
+  let current = new URL(start.href);
+  for (let hop = 0; hop < 4; hop++) {
+    const response = await request(current, { timeout, maxBytes: 512 * 1024 });
+    const location = response.headers.location || '';
+    if (![301, 302, 303, 307, 308].includes(response.status) || !location) return { url: current, response };
+    let next;
+    try { next = new URL(location, current); } catch { return { url: current, response }; }
+    
+    if (!['http:', 'https:'].includes(next.protocol) || next.host !== current.host) return { url: current, response };
+    if (current.protocol === 'https:' && next.protocol !== 'https:') return { url: current, response };
+    current = next;
+  }
+  return { url: current, response: { status: 0, headers: {}, body: '', elapsed: 0 } };
+}
+
+async function loginRequest(form, username, password) {
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.hidden || []) fields.append(name, value);
+  fields.set(form.userField, username);
+  fields.set(form.passField, password);
+  try {
+    const origin = new URL(form.action).origin;
+    const response = await request(form.action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin, referer: form.action },
+      body: fields.toString(),
+      timeout: 4000,
+      maxBytes: 65536,
+      readBody: true,
+    });
+    const location = response.headers.location || '';
+    const body = response.body;
+    if (response.status === 429 || response.status >= 500) {
+      return { success: false, status: response.status, url: form.action, error: `HTTP ${response.status}` };
+    }
+    const failure = /(?:incorrect|invalid|failed|错误|失败|密码错误|用户名或密码|login(?:error| failed)|unauthorized)/i.test(body + location);
+    const successMarker = /(?:logout|log out|dashboard|welcome|退出登录|注销|用户中心)/i.test(body);
+    
+    
+    let redirectSuccess = false;
+    if ([302, 303].includes(response.status) && location) {
+      try {
+        const from = parseHttpUrl(form.action);
+        const to = new URL(location, from);
+        const schemeOnly = isSchemeUpgrade(from, to);
+        const rootToRoot = from.pathname === '/' && to.pathname === '/';
+        const loginLike = /login|signin|error|denied|forbidden/i.test(to.pathname + to.search);
+        redirectSuccess = !schemeOnly && !rootToRoot && !loginLike && to.host === from.host;
+      } catch { redirectSuccess = false; }
+    }
+    if ((response.status >= 200 && response.status < 300 && successMarker && !failure) || redirectSuccess) {
+      return { username, password, success: true, status: response.status, url: form.action, evidence: evidence(redirectSuccess ? location : body) };
+    }
+    if (response.status >= 300 && response.status < 400 && location && !redirectSuccess) {
+      return { success: false, status: response.status, url: form.action, evidence: `HTTP ${response.status} 跳转 ${evidence(location, 160)}，未确认登录成功` };
+    }
+    return { success: false, status: response.status, url: form.action, evidence: failure ? '响应包含登录失败特征' : '未确认登录成功，保留人工复核' };
+  } catch (error) {
+    return { success: false, url: form.action, error: errorText(error) };
+  }
 }
 
 export async function weakLogin(input, options = {}) {
-  let { url } = await resolveHttpUrl(input);
-  try { const upgraded = await baselineWithUpgrade(url.href); url = parseHttpUrl(upgraded.input); } catch {}
+  const { url } = await resolveHttpUrl(input);
   const delay = clampInteger(options.delay ?? options.delayMs, 0, 60000, 500);
   const timeout = clampInteger(options.timeout, 1000, 300000, 120000);
   const deadline = Date.now() + timeout;
+  let page;
+  try {
+    page = await fetchLoginPage(url, Math.min(timeout, 7000));
+  } catch (error) {
+    return { target: url.href, results: [], attempted: 0, successCount: 0, failed: 0, errors: [{ error: errorText(error) }], skipped: true, reason: `登录页面读取失败：${errorText(error)}` };
+  }
+  const forms = discoverLoginForms(page.url, page.response.body);
+  if (!forms.length) {
+    return {
+      target: page.url.href,
+      results: [],
+      attempted: 0,
+      successCount: 0,
+      failed: 0,
+      errors: [],
+      skipped: true,
+      reason: '目标页面未发现可识别的同站 POST 用户名/密码登录表单；未发起口令尝试。请填写具体登录页 URL。',
+    };
+  }
+  const form = forms[0];
   const results = [];
+  const errors = [];
+  let attempted = 0;
+  let failed = 0;
   const pairs = USERNAMES.flatMap(username => PASSWORDS.map(password => ({ username, password })));
   for (let index = 0; index < pairs.length; index++) {
     if (Date.now() >= deadline) {
-      results.push({ error: '达到弱口令扫描总时限', remaining: pairs.length - index });
+      errors.push({ error: '达到弱口令扫描总时限', remaining: pairs.length - index });
       break;
     }
     const pair = pairs[index];
-    const result = await loginRequest(url, pair.username, pair.password);
-    results.push(result);
+    const result = await loginRequest(form, pair.username, pair.password);
+    attempted += 1;
+    if (result.success) results.push(result);
+    else if (result.error) errors.push({ username: pair.username, error: result.error });
+    else failed += 1;
     if (result.success && options.stopOnSuccess !== false) break;
     if (index + 1 < pairs.length && delay > 0) {
       await new Promise(resolve => setTimeout(resolve, Math.min(delay, Math.max(0, deadline - Date.now()))));
     }
   }
-  return results;
+  return {
+    target: page.url.href,
+    form: { action: form.action, method: 'POST', userField: form.userField, passField: form.passField },
+    results,
+    attempted,
+    successCount: results.length,
+    failed,
+    errors,
+    skipped: false,
+    partial: errors.length > 0,
+  };
 }
 
 export async function oneClick(target) {

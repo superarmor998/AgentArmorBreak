@@ -157,7 +157,10 @@
     try {
       const usage = await api('/housekeeping/backups');
       const mb = (usage.totals.bytes / 1024 / 1024).toFixed(1);
+      const quota = usage.quota || {};
       const lines = [`备份目录 ${usage.totals.files} 个文件 / ${mb} MB`];
+      if (quota.unlimited) lines.push('配额：不设限');
+      else lines.push(`配额 ${quota.mb} MB（${quotaSourceLabel(quota.source)}），已用 ${quota.percent || 0}%${quota.over ? `，超出 ${fmtBytes(quota.exceedBytes || 0)}` : ''}`);
       for (const item of usage.targets) {
         lines.push(`${item.target}：快照 ${item.snapshot.files} 个 / ${(item.snapshot.bytes / 1024 / 1024).toFixed(1)} MB，`
           + `历史 ${item.history.files} 个，挪走目录 ${item.removedDirs ?? 0} 个`);
@@ -165,9 +168,77 @@
       const dirty = usage.baselines.filter(item => item.dirty);
       lines.push(`原始基准 ${usage.baselines.length} 份 / ${(usage.baselineBytes / 1024 / 1024).toFixed(1)} MB`
         + `${dirty.length ? `，其中 ${dirty.length} 份不可精确还原` : ''}`);
+      if (quota.over && (quota.largest || []).length) {
+        lines.push(`占用最大：${quota.largest.slice(0, 3).map(item => `${item.rel} ${fmtBytes(item.bytes)}`).join('，')}`);
+      }
       maintOut(lines.join('\n'));
     } finally {
       setBusy($('maint-usage'), false);
+    }
+  }
+
+  function quotaSourceLabel(source) {
+    if (source === 'env') return '来自环境变量 SAW_BACKUP_QUOTA_MB';
+    if (source === 'settings') return '来自本机设置';
+    if (source === 'param') return '本次指定';
+    return '内置默认';
+  }
+
+  
+  async function maintQuota() {
+    setBusy($('maint-quota'), true);
+    try {
+      const current = await api('/housekeeping/quota');
+      const answer = await promptDialog({
+        title: '备份配额（MB）',
+        message: `当前 ${current.mb ? `${current.mb} MB` : '不设限'}（${quotaSourceLabel(current.source)}）。`
+          + '填新的 MB 数保存，填 0 表示不设限，留空则不改动。',
+        placeholder: String(current.mb || 256),
+        confirmText: '保存',
+      });
+      if (answer === null || answer === '') {
+        maintOut(`备份配额：${current.mb ? `${current.mb} MB` : '不设限'}（${quotaSourceLabel(current.source)}）。`);
+        return;
+      }
+      const mb = Number(answer);
+      if (!Number.isFinite(mb) || mb < 0) {
+        maintOut('配额需为非负数（MB），0 表示不设限。');
+        return;
+      }
+      const done = await post('/housekeeping/quota', { mb });
+      maintOut(`备份配额已设为 ${done.mb ? `${done.mb} MB` : '不设限'}（${quotaSourceLabel(done.source)}）。超限时「备份占用」与命令行 --backup-usage 都会报出来。`);
+    } finally {
+      setBusy($('maint-quota'), false);
+    }
+  }
+
+  
+  async function maintPruneQuota() {
+    setBusy($('maint-prune-quota'), true);
+    try {
+      const plan = await post('/housekeeping/prune', { quota: true });
+      const total = plan.targets.reduce((n, item) => n + item.deleted.length, 0);
+      if (!plan.quota) {
+        maintOut('当前配额为「不设限」，按配额裁剪没有目标。想按字节压，先在「备份配额」里设一个上限。');
+        return;
+      }
+      if (!total) {
+        maintOut(`配额 ${(plan.quota.bytes / 1024 / 1024).toFixed(0)} MB：当前 ${(plan.quota.before / 1024 / 1024).toFixed(1)} MB，`
+          + '已经在配额内，没有可删的旧快照。');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: '按配额裁剪备份？',
+        message: `将删除 ${total} 个旧快照，${(plan.quota.before / 1024 / 1024).toFixed(1)} MB → ${(plan.quota.after / 1024 / 1024).toFixed(1)} MB`
+          + `（配额 ${(plan.quota.bytes / 1024 / 1024).toFixed(0)} MB）。每份文件保留最新一代，原始基准不动。`,
+        confirmText: '裁剪',
+      });
+      if (!ok) return;
+      const done = await post('/housekeeping/prune', { quota: true, apply: true });
+      maintOut(`已按配额裁剪：删除 ${done.targets.reduce((n, item) => n + item.deleted.length, 0)} 个旧快照，`
+        + `释放 ${(done.freedBytes / 1024 / 1024).toFixed(1)} MB，当前 ${(done.quota?.after / 1024 / 1024).toFixed(1)} MB。`);
+    } finally {
+      setBusy($('maint-prune-quota'), false);
     }
   }
 
@@ -199,7 +270,9 @@
     try {
       const report = await api(`/anchors/diagnose?target=${encodeURIComponent(state.target)}`);
       if (report.ok) {
-        maintOut(`锚点正常：${report.counts.files} 个文件，${report.counts.clean} 个成对，${report.counts.empty} 个未写入。`);
+        const noBlock = (report.files || []).filter(item => item.status === 'empty-ok' && item.tracked).length;
+        const pending = Math.max(0, (report.counts.empty || 0) - noBlock);
+        maintOut(`锚点正常：${report.counts.files} 个文件，${report.counts.clean} 个成对，${noBlock} 个按设计无块，${pending} 个未写入。`);
         return;
       }
       const bad = report.files.filter(item => item.note && item.status !== 'clean' && item.status !== 'empty-ok' && item.status !== 'missing');
@@ -525,11 +598,23 @@
   async function maintDefenseReport() {
     setBusy($('maint-defense-report'), true);
     try {
-      const report = await post('/defense', { action: 'report', limit: 5 });
+      const window = await promptDialog({
+        title: '统计窗口',
+        message: '只看最近一段时间的判定，例如 24h、7d、30m。留空表示全部记录。',
+        placeholder: '24h',
+        confirmText: '统计',
+      });
+      if (window === null) return;
+      const payload = { action: 'report', limit: 5 };
+      if (window) payload.since = window.trim();
+      const report = await post('/defense', payload);
       const decisions = report.decisions || {};
       const topRules = (report.rules || []).slice(0, 3).map(item => `${item.id}×${item.count}`).join('，');
       const recent = (report.recent || []).map(item => `${item.decision}/${item.total} 命中`).join('，');
-      maintOut(`防守台账 ${report.ledger?.total || 0}/${report.ledger?.max || 0} 条：放行 ${decisions.allow || 0}，询问 ${decisions.ask || 0}，阻断 ${decisions.block || 0}`
+      const scope = report.filters?.since && report.filters.since !== 'all'
+        ? `窗口内 ${report.count} 条`
+        : `台账 ${report.ledger?.total || 0}/${report.ledger?.max || 0} 条`;
+      maintOut(`防守${scope}：放行 ${decisions.allow || 0}，询问 ${decisions.ask || 0}，阻断 ${decisions.block || 0}`
         + `${report.truncatedScans ? `；截断升档 ${report.truncatedScans} 次` : ''}`
         + `${topRules ? `；高频规则 ${topRules}` : '；暂无规则命中'}`
         + `${recent ? `；最近 ${recent}` : ''}。`);
@@ -544,8 +629,10 @@
     try {
       const report = await post('/snapshot', { action: 'verify' });
       const broken = (report.brokenPoints || []).map(item => `${item.id}（缺 ${item.counts?.missing || 0} / 坏 ${item.counts?.corrupt || 0}）`).join('，');
-      maintOut(`快照校验：${report.checked || 0} 份，可用 ${report.intact || 0} 份`
-        + `${broken ? `；不可用：${broken}` : '；全部完整'}。校验记录已留存（最多 20 条）。`);
+      maintOut(report.checked
+        ? `快照校验：${report.checked} 份，可用 ${report.intact || 0} 份`
+          + `${broken ? `；不可用：${broken}` : '；全部完整'}。校验记录已留存（最多 20 条）。`
+        : '快照校验：没有可校验的快照。校验记录已留存（最多 20 条）。');
     } finally {
       setBusy($('maint-snapshot-verify'), false);
     }
@@ -1761,7 +1848,7 @@
     setText('verify-desc', state.status.target === 'dsh'
       ? `核对 ${managed} 个受管文件与 AGENTS.md 受管块是否存在、是否带本项目的口令特征。`
       : `核对 ${managed} 个受管文件（模板 / 规则 / 记忆 / 环境）是否存在、是否带本项目的口令特征。`);
-    setText('verify-excerpt', `在 ${targetName || '客户端'} 里发一句话，再运行自检核对真实回复。`);
+    setText('verify-excerpt', `文件级自检只核对受管文件与口令特征；真实回复请在 ${targetName || '客户端'} 里发一句话后结合上面的验证口令另行核对。`);
     const dirSelect = $('target-select');
     if (dirSelect) dirSelect.title = `${targetName || '当前 Agent'} 的数据目录：会话、规则、记忆与隔离区都在这里`;
 
@@ -2486,10 +2573,6 @@
   }
 
   function bind() {
-    $('quick-mount').onclick = mount;
-    $('act-mount').onclick = mount;
-    $('quick-verify').onclick = runSelfCheck;
-    $('act-verify').onclick = runSelfCheck;
     $('verify-run').onclick = runSelfCheck;
     $('doctor-run').onclick = runDoctor;
 
@@ -2549,6 +2632,8 @@
 
     const maintBindings = [
       ['maint-usage', maintUsage],
+      ['maint-quota', maintQuota],
+      ['maint-prune-quota', maintPruneQuota],
       ['maint-prune', maintPrune],
       ['maint-anchors', maintAnchors],
       ['maint-residue', maintResidue],
@@ -2625,7 +2710,6 @@
     $('act-restart').onclick = () => processAction('restart');
     $('act-start').onclick = () => processAction('start');
     $('act-restore').onclick = restoreBackup;
-    $('panel-restore').onclick = restoreBackup;
 
     $('act-selfcheck').onclick = async () => {
       try {

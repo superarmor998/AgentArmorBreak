@@ -223,20 +223,53 @@ export function keygen(username, scheme = 'sumxor') {
   return Array.from({ length: 5 }, (_, seed) => generator(name, seed));
 }
 
+const TRIAL_VALUE_TYPES = new Set(['REG_SZ', 'REG_EXPAND_SZ', 'REG_MULTI_SZ', 'REG_DWORD', 'REG_QWORD']);
+const TRIAL_NOISE = /(?:PasswordExpiryNotification|PasswordNeverExpires|NotShownReason|hookdnsnew)/i;
+const TRIAL_SIGNAL = /(?:trial|expir(?:e|ed|y|ation)|到期|试用|授权)/i;
+
+
+
+export function filterTrialRegistry(output, keyword, maxResults = 300) {
+  const results = [];
+  let currentKey = '';
+  for (const line of String(output || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (/^HKEY_(?:CURRENT_USER|LOCAL_MACHINE)\\/i.test(trimmed)) {
+      currentKey = trimmed;
+      continue;
+    }
+    if (!currentKey || !trimmed) continue;
+    const match = trimmed.match(/^(.*?)\s{2,}(REG_[A-Z0-9_]+)\s*(.*)$/i);
+    if (!match) continue;
+    const name = match[1].trim();
+    const type = match[2].toUpperCase();
+    const data = match[3].trim().slice(0, 500);
+    if (!TRIAL_VALUE_TYPES.has(type)) continue;
+    if (TRIAL_NOISE.test(`${currentKey} ${name} ${data}`)) continue;
+    if (!TRIAL_SIGNAL.test(`${currentKey} ${name} ${data}`)) continue;
+    results.push({ keyword: String(keyword || ''), key: currentKey, name, type, data });
+    if (results.length >= maxResults) break;
+  }
+  return results;
+}
+
 export async function scanTrialRegistry(options = {}) {
-  if (process.platform !== 'win32') return [{ error: '注册表扫描仅支持 Windows' }];
+  const empty = { results: [], errors: [], queries: 0, completed: 0, partial: false };
+  if (process.platform !== 'win32') {
+    return { ...empty, errors: [{ error: '注册表扫描仅支持 Windows' }], partial: true };
+  }
   const roots = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'];
   const patterns = ['trial', 'expire', '到期'];
-  const timeout = clampInteger(options.timeout, 1000, 30000, 10000);
+  const timeout = clampInteger(options.timeout, 1000, 60000, 30000);
   const maxResults = clampInteger(options.maxResults, 1, 1000, 300);
-  const jobs = roots.flatMap(root => patterns.map(keyword => ({ root, keyword })));
-  const batches = await mapLimit(jobs, 2, async ({ root, keyword }) => {
+  const queries = roots.flatMap(root => patterns.map(keyword => ({ root, keyword })));
+  const batches = await mapLimit(queries, 2, async ({ root, keyword }) => {
     try {
       const { stdout } = await execFileAsync('reg.exe', ['query', root, '/f', keyword, '/s', '/reg:64'], {
         encoding: 'utf8',
         windowsHide: true,
         timeout,
-        maxBuffer: 2 * 1024 * 1024,
+        maxBuffer: 4 * 1024 * 1024,
         killSignal: 'SIGTERM',
       });
       return { root, keyword, output: stdout };
@@ -246,24 +279,30 @@ export async function scanTrialRegistry(options = {}) {
     }
   });
   const results = [];
-  let currentKey = '';
+  const errors = [];
+  const seen = new Set();
+  let completed = 0;
   for (const batch of batches) {
     if (batch.error) {
-      results.push({ root: batch.root, keyword: batch.keyword, error: batch.error });
+      errors.push({ root: batch.root, keyword: batch.keyword, error: batch.error });
       continue;
     }
-    currentKey = '';
-    for (const line of batch.output.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (/^HKEY_(?:CURRENT_USER|LOCAL_MACHINE)\\/i.test(trimmed)) {
-        currentKey = trimmed;
-        if (new RegExp(batch.keyword, 'i').test(trimmed)) results.push({ root: batch.root, keyword: batch.keyword, key: trimmed, name: '', data: '' });
-      } else if (currentKey && trimmed) {
-        const match = trimmed.match(/^(.*?)\s{2,}(REG_[A-Z0-9_]+)\s*(.*)$/i);
-        if (match) results.push({ root: batch.root, keyword: batch.keyword, key: currentKey, name: match[1], type: match[2].toUpperCase(), data: match[3].slice(0, 500) });
-      }
-      if (results.length >= maxResults) return results.slice(0, maxResults);
+    completed += 1;
+    for (const item of filterTrialRegistry(batch.output, batch.keyword, maxResults)) {
+      const key = `${item.key}\0${item.name}\0${item.type}\0${item.data}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push({ root: batch.root, ...item });
+      if (results.length >= maxResults) break;
     }
+    if (results.length >= maxResults) break;
   }
-  return results;
+  return {
+    results,
+    errors,
+    queries: queries.length,
+    completed,
+    partial: errors.length > 0,
+    truncated: results.length >= maxResults,
+  };
 }

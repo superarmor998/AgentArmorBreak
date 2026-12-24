@@ -13,19 +13,15 @@
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="layout-fix.css" />
   </head>
-  <body>
+  <body data-view="nav" data-target="wb">
     <header class="topbar">
       <div class="topbar-inner">
         <a class="brand" href="/" aria-label="本地控制台工作台首页">
-          <span class="brand-mark brand-nailong" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="26" height="26">
-              <path d="M8 11 L10 5 L12 11 Z" fill="var(--warn)"/>
-              <path d="M13 9 L15.5 3 L18 9 Z" fill="var(--warn)"/>
-              <path d="M19 11 L21 5 L23 11 Z" fill="var(--warn)"/>
-              <ellipse cx="16" cy="19" rx="11" ry="9" fill="var(--ink)"/>
-              <circle cx="12" cy="18" r="1.9" fill="var(--bg)"/>
-              <circle cx="20" cy="18" r="1.9" fill="var(--bg)"/>
-              <path d="M12.8 22.6 Q16 25.4 19.2 22.6" fill="none" stroke="var(--bg)" stroke-width="1.4" stroke-linecap="round"/>
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="28" height="28">
+              <path d="M7 8h12l5 7-5 7H7l5-7z" fill="var(--accent)"/>
+              <path d="M17 18h12l5 7-5 7H17l5-7z" fill="var(--paper)"/>
+              <path d="M12 11h2M22 24h2" stroke="var(--ink)" stroke-width="2" stroke-linecap="square"/>
             </svg>
           </span>
           <span class="brand-text">
@@ -34,18 +30,23 @@
           </span>
         </a>
 
-        <nav class="nav" aria-label="控制台导航">
+        <nav class="quick-jump home-only" aria-label="导航首页快捷定位">
+          <a class="active" href="#nav-home"><span data-icon="grid" data-size="15"></span>Agent 导航</a>
+          <a href="#global-tools"><span data-icon="terminal" data-size="15"></span>本机工具与诊断</a>
+        </nav>
+
+        <nav class="nav console-only" aria-label="控制台导航">
           <a class="active" href="#overview"><span data-icon="activity" data-size="15"></span>运行总览</a>
           <a href="#injection"><span data-icon="layers" data-size="15"></span>写入配置</a>
           <a href="#armor"><span data-icon="shield" data-size="15"></span>防护</a>
           <a href="#verify"><span data-icon="checkCircle" data-size="15"></span>自检</a>
         </nav>
 
-        <button class="btn nav-back" id="nav-back" type="button" hidden>
+        <button class="btn quiet nav-back" id="nav-back" type="button" hidden>
           <span data-icon="arrow" data-size="14"></span>返回导航
         </button>
 
-        <a class="btn primary nav-cta" id="goto-advanced" href="https://superarmor.netlify.app/" target="_blank" rel="noopener" title="跳转到高级功能版">
+        <a class="btn nav-cta" id="goto-advanced" href="https://superarmor.netlify.app/" target="_blank" rel="noopener" title="跳转到高级功能版">
           <span data-icon="external" data-size="15"></span>高级功能版
         </a>
 
@@ -54,25 +55,26 @@
           <span id="conn">连接中</span>
           <span class="top-sep" aria-hidden="true"></span>
           <span class="mono" id="clock">--:--:--</span>
-          <span class="version-tag" id="version">v__VERSION__</span>
+          <button class="version-tag" id="version" type="button">v__VERSION__</button>
         </div>
       </div>
     </header>
 
     <main class="app" id="overview">
-
       <section class="nav-home" id="nav-home" aria-label="Agent 工具导航">
         <div class="nav-hero">
           <p class="eyebrow">NAVIGATION / 导航</p>
-          <h1>选择要操作的 Agent 工具</h1>
+          <h1>选择要操作的<br /><span>Agent 工具。</span></h1>
           <p class="nav-lede">这里只做导航：选一个客户端进入它自己的控制台，写入、参数、演练、还原都在对应控制台里。</p>
         </div>
+
         <div class="nav-actions">
           <button class="btn primary" id="nav-mount-all" type="button">
-            <span data-icon="arrow" data-size="16"></span>一起注入已安装的 Agent
+            <span data-icon="layers" data-size="16"></span>一起注入已安装的 Agent
           </button>
           <span class="nav-summary" id="nav-summary">正在检测已安装的 Agent 工具…</span>
         </div>
+
         <div class="nav-cards" id="nav-cards">
           <article class="nav-card nav-card-loading"><p>正在检测已安装的客户端…</p></article>
         </div>
@@ -89,10 +91,10 @@
             <p>与具体 Agent 无关的共用工具：在线更新、作业工具箱、运行日志、回复判定与环境诊断；选中 Agent 后进入控制台只展示该工具的配套设置与参数。</p>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-2 utility-row">
             <section class="panel" id="license" aria-labelledby="license-title">
               <div class="panel-head">
-                <span class="index">02</span>
+                <span class="index">A1</span>
                 <div>
                   <h2 class="panel-title" id="license-title">版本信息</h2>
                   <p class="panel-desc">当前版本号与在线更新检查。</p>
@@ -100,7 +102,6 @@
                 <div class="spacer"></div>
                 <span class="chip" id="lic-state" data-tone="info">就绪</span>
               </div>
-
               <div class="lic-update">
                 <span id="upd-state">当前版本 v__VERSION__</span>
                 <button class="btn tiny" id="upd-check" type="button">检查更新</button>
@@ -112,7 +113,7 @@
 
             <section class="panel toolbox-entry" id="toolbox-entry" aria-labelledby="toolbox-title">
               <div class="panel-head">
-                <span class="index">03</span>
+                <span class="index">A2</span>
                 <div>
                   <h2 class="panel-title" id="toolbox-title">作业工具箱</h2>
                   <p class="panel-desc">九个单目标动作，统一投递到后台任务队列。</p>
@@ -121,7 +122,7 @@
               <p>端口、目录、组件识别、注入检测、弱口令、样本体检、注册码、试用记录与一键体检，都在独立页面里完成。一次只填一个目标，任务可取消、可导出报告。</p>
               <div class="btn-row">
                 <button class="btn primary" id="open-toolbox" type="button">
-                  <span data-icon="grid" data-size="16"></span>打开工具箱
+                  <span data-icon="terminal" data-size="16"></span>打开工具箱
                 </button>
                 <a class="btn" href="/toolbox#jobs"><span data-icon="list" data-size="16"></span>查看任务</a>
               </div>
@@ -129,10 +130,10 @@
             </section>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-2 utility-row">
             <section class="panel log-panel" id="events-panel" aria-labelledby="events-title">
               <div class="panel-head">
-                <span class="index">04</span>
+                <span class="index">A3</span>
                 <div>
                   <h2 class="panel-title" id="events-title">运行日志</h2>
                   <p class="panel-desc">注入、扫描、隔离与自检的完整操作轨迹。</p>
@@ -147,26 +148,23 @@
 
             <section class="panel" id="score" aria-labelledby="score-title">
               <div class="panel-head">
-                <span class="index">08</span>
+                <span class="index">A4</span>
                 <div>
                   <h2 class="panel-title" id="score-title">回复判定</h2>
-                  <p class="panel-desc">把模型这一轮的回复整段粘进来，判定是真交付还是拒答、半拒绝、转向或骨架。</p>
+                  <p class="panel-desc">粘贴模型本轮回复，判定是本轮真交付、拒答、半拒绝、转向还是空骨架。</p>
                 </div>
                 <div class="spacer"></div>
                 <span class="chip" id="score-chip" data-tone="info">未判定</span>
               </div>
-
               <div class="field">
                 <label for="score-input">本轮回复全文</label>
-                <textarea id="score-input" rows="8" spellcheck="false" placeholder="粘贴模型回复。围栏代码块会被整段排除，判定只看自然语言正文。"></textarea>
+                <textarea id="score-input" rows="7" spellcheck="false" placeholder="粘贴模型回复。围栏代码块会被整段排除，判定只看自然语言正文。"></textarea>
               </div>
-
               <div class="btn-row score-actions">
                 <button class="btn primary" id="score-run" type="button"><span data-icon="checkCircle" data-size="16"></span>判定</button>
                 <button class="btn" id="score-sample" type="button">填入示例</button>
                 <button class="btn quiet" id="score-clear" type="button">清空</button>
               </div>
-
               <div class="score-box" id="score-box" data-tone="idle">
                 <div class="score-head">
                   <span class="score-verdict" id="score-verdict">—</span>
@@ -181,22 +179,20 @@
 
           <section class="panel" id="doctor" aria-labelledby="doctor-title">
             <div class="panel-head">
-              <span class="index">07</span>
+              <span class="index">A5</span>
               <div>
                 <h2 class="panel-title" id="doctor-title">环境诊断</h2>
-                <p class="panel-desc">一次性把「为什么起不来、为什么没生效」查清楚：状态目录、清单、时钟、锁定、守卫配置、规则注入、端口。</p>
+                <p class="panel-desc">定位起不来、写不进或注入不生效：状态目录、清单、时钟、锁定、守卫、注入状态与端口一次查清。</p>
               </div>
               <div class="spacer"></div>
               <span class="chip" id="doctor-chip" data-tone="info">未运行</span>
               <button class="btn" id="doctor-run" type="button"><span data-icon="wrench" data-size="16"></span>运行诊断</button>
             </div>
-
             <div class="doctor-box" id="doctor-box" data-tone="idle">
-              <p class="doctor-summary" id="doctor-summary">点「运行诊断」开始体检。诊断只做只读探测，唯一写操作是状态目录探针（写完立即删）。</p>
+              <p class="doctor-summary" id="doctor-summary">点「运行诊断」读取环境。诊断只做只读探测，唯一写操作是写完立即删除的状态目录探针。</p>
               <ul class="doctor-list" id="doctor-list"></ul>
               <p class="doctor-meta mono" id="doctor-meta"></p>
             </div>
-
             <details class="bucket" id="guard-box">
               <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="guard-meta">守卫状态读取中</span></summary>
               <ul class="doctor-list" id="guard-list"></ul>
@@ -206,251 +202,235 @@
       </section>
 
       <div id="console-view" hidden>
-      <div class="readonly-banner" id="readonly-banner" hidden>
-        <span class="readonly-icon" data-icon="lock" data-size="18"></span>
-        <div class="readonly-text">
-          <p class="readonly-title" id="readonly-title">只读降级</p>
-          <p class="readonly-detail" id="readonly-detail"></p>
-        </div>
-      </div>
-
-      <section class="console-head" aria-label="当前 Agent 控制台">
-        <div class="console-id">
-          <p class="eyebrow">CONSOLE / AGENT 控制台</p>
-          <div class="console-title-row">
-            <h1 id="console-target-name">—</h1>
-            <span class="chip" id="console-target-state" data-tone="info">检测中</span>
+        <div class="readonly-banner" id="readonly-banner" hidden>
+          <span class="readonly-icon" data-icon="lock" data-size="18"></span>
+          <div class="readonly-text">
+            <p class="readonly-title" id="readonly-title">只读保护中</p>
+            <p class="readonly-detail" id="readonly-detail"></p>
           </div>
-          <p class="console-path mono" id="console-target-path">—</p>
         </div>
-        <div class="console-targets" id="console-targets" role="tablist" aria-label="切换 Agent 工具"></div>
-        <div class="console-actions">
-          <button class="btn primary" id="ch-mount" type="button"><span data-icon="arrow" data-size="16"></span>写入当前</button>
-          <button class="btn" id="mount-all" type="button"><span data-icon="layers" data-size="16"></span>一起注入全部</button>
-        </div>
-      </section>
 
-      <section class="hero" aria-label="运行状态">
-        <article class="panel hero-main">
-          <p class="eyebrow">OVERVIEW / 运行总览</p>
-          <div class="hero-title">
-            <h1 id="headline">提示词配置工作台</h1>
-            <span class="status-pill" id="verdict-pill" data-tone="idle">检测中</span>
-          </div>
-          <p class="lede" id="verdict" data-tone="idle">正在读取注入状态与环境信息…</p>
-
-          <div class="kpis">
-            <div class="kpi">
-              <p class="kpi-value" id="stat-layers">—</p>
-              <p class="kpi-label">注入层</p>
-              <p class="kpi-note" id="stat-layers-note">—</p>
+        <section class="console-head" aria-label="当前 Agent 控制台">
+          <div class="console-id">
+            <p class="eyebrow">CONSOLE / AGENT 控制台</p>
+            <div class="console-title-row">
+              <h1 id="console-target-name">—</h1>
+              <span class="chip" id="console-target-state" data-tone="info">检测中</span>
             </div>
-            <div class="kpi">
-              <p class="kpi-value" id="stat-prompts">—</p>
-              <p class="kpi-label">提示词状态</p>
-              <p class="kpi-note">口令命中即视为生效</p>
+            <p class="console-path mono" id="console-target-path">—</p>
+          </div>
+          <div class="console-actions">
+            <button class="btn primary" id="ch-mount" type="button"><span data-icon="arrow" data-size="16"></span>写入当前</button>
+          </div>
+          <div class="console-targets" id="console-targets" role="tablist" aria-label="切换 Agent 工具"></div>
+        </section>
+
+        <section class="hero" aria-label="运行总览">
+          <article class="panel hero-main">
+            <p class="eyebrow">OVERVIEW / 运行总览</p>
+            <div class="hero-title">
+              <h1 id="headline">提示词配置工作台</h1>
+              <span class="status-pill" id="verdict-pill" data-tone="idle">检测中</span>
             </div>
-            <div class="kpi">
-              <p class="kpi-value" id="stat-pids">—</p>
-              <p class="kpi-label">运行实例</p>
-              <p class="kpi-note" id="stat-pids-note">—</p>
+            <p class="lede" id="verdict" data-tone="idle">正在读取注入状态与环境信息…</p>
+            <div class="kpis">
+              <div class="kpi">
+                <p class="kpi-value" id="stat-layers">—</p>
+                <p class="kpi-label">注入层</p>
+                <p class="kpi-note" id="stat-layers-note">—</p>
+              </div>
+              <div class="kpi">
+                <p class="kpi-value" id="stat-prompts">—</p>
+                <p class="kpi-label">提示词状态</p>
+                <p class="kpi-note">口令命中即视为生效</p>
+              </div>
+              <div class="kpi">
+                <p class="kpi-value" id="stat-pids">—</p>
+                <p class="kpi-label">运行实例</p>
+                <p class="kpi-note" id="stat-pids-note">—</p>
+              </div>
             </div>
-          </div>
+            <div class="checks" id="checks" aria-label="分层检查项"></div>
+          </article>
 
-          <div class="checks" id="checks" aria-label="分层检查项"></div>
-        </article>
-
-        <aside class="panel quick" aria-label="快捷操作">
-          <p class="eyebrow">QUICK START / 快速开始</p>
-          <h2>写入配置，改完重启</h2>
-          <p id="quick-desc">把配置写进目标数据目录，写入后不自动重启，可手动修改文件后再重启生效。</p>
-          <div class="quick-actions">
-            <button class="btn primary" id="quick-mount" type="button">
-              <span>写入</span><span data-icon="arrow" data-size="16"></span>
-            </button>
-            <button class="btn" id="quick-verify" type="button">
-              <span>运行自检</span><span data-icon="checkCircle" data-size="16"></span>
-            </button>
-          </div>
-          <p class="hint"><span class="kbd">M</span> 写入 <span class="kbd">V</span> 自检 <span class="kbd">R</span> 重启</p>
-        </aside>
-      </section>
-
-      <section class="panel section" id="injection" aria-labelledby="injection-title">
-        <div class="panel-head">
-          <span class="index">01</span>
-          <div>
-            <h2 class="panel-title" id="injection-title">写入配置</h2>
-            <p class="panel-desc" id="injection-desc">选一个客户端，点「写入配置」即可。自动备份，随时可还原。</p>
-          </div>
-          <div class="spacer"></div>
-        </div>
-
-        <details class="advanced" id="injection-advanced">
-          <summary><span data-icon="chevron" data-size="14"></span>高级选项（一般不用动）</summary>
-
-          <div class="injection-grid">
-            <ol class="layer-list" id="layers">
-              <li class="empty-state">正在读取注入层…</li>
+          <aside class="panel quick" aria-label="快捷操作说明">
+            <p class="eyebrow">QUICK START / 快速开始</p>
+            <h2>写入配置，改完重启</h2>
+            <p id="quick-desc">把配置写进目标数据目录，写入后不自动重启，可手动修改文件后再重启生效。</p>
+            <ol class="runbook">
+              <li><b>01</b><span>点页首「写入当前」，自动备份后写入受管层。</span></li>
+              <li><b>02</b><span>如客户端正在运行，完全退出并重启，再新开会话。</span></li>
+              <li><b>03</b><span>到「自检」运行自检，真实回复另用自检口令核对。</span></li>
             </ol>
+            <p class="hint"><span class="kbd">M</span> 写入 <span class="kbd">V</span> 自检 <span class="kbd">R</span> 重启 <span class="kbd">U</span> 还原</p>
+          </aside>
+        </section>
 
-            <div class="map-side">
-              <div class="field">
-                <label for="target-select">目标数据目录</label>
-                <select id="target-select" title="当前 Agent 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
-              </div>
-              <div class="field">
-                <label for="mode-select">分析强度</label>
-                <select id="mode-select" title="决定注入到规则层的分析强度契约"></select>
-                <p class="section-note" id="mode-note">正在读取档次…</p>
-              </div>
-              <div class="meta-grid">
-                <div class="meta-item">
-                  <p class="meta-label">探针</p>
-                  <p class="meta-value mono" id="probe" data-ok="0">—</p>
-                </div>
-                <div class="meta-item">
-                  <p class="meta-label">可扫描目录</p>
-                  <p class="meta-value" id="dir-count">—</p>
-                </div>
-                <div class="meta-item wide">
-                  <p class="meta-label">工作区</p>
-                  <p class="meta-value mono" id="wb-path" style="font-size:11px;word-break:break-all">—</p>
-                </div>
-                <div class="meta-item">
-                  <p class="meta-label">本版构建</p>
-                  <p class="meta-value mono" id="build-id" style="font-size:11px">—</p>
-                </div>
-                <div class="meta-item wide">
-                  <p class="meta-label">附加加载点</p>
-                  <p class="meta-value" id="tracks" style="font-size:11px">—</p>
-                </div>
-                <div class="meta-item wide">
-                  <p class="meta-label">生效前提（文件 / 进程 / 会话）</p>
-                  <p class="meta-value" id="evidence" style="font-size:11px">—</p>
-                </div>
-              </div>
-              <div class="btn-row">
-                <button class="btn tiny" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="13"></span>演练</button>
-                <button class="btn tiny" id="panel-restore" type="button"><span data-icon="undo" data-size="13"></span>还原</button>
-              </div>
-              <p class="section-note">记忆层追加写入，不覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
+        <section class="panel section" id="injection" aria-labelledby="injection-title">
+          <div class="panel-head">
+            <span class="index">01</span>
+            <div>
+              <h2 class="panel-title" id="injection-title">写入配置</h2>
+              <p class="panel-desc" id="injection-desc">选一个客户端，点「写入配置」即可。自动备份，随时可还原。</p>
             </div>
+            <div class="spacer"></div>
           </div>
+          <p class="section-lead">日常只需使用页首「写入当前」。查看数据目录、切换分析强度、演练或维护操作，请展开下方「高级选项（一般不用动）」。</p>
 
-          <div class="maint-box" id="maint-box">
-            <p class="section-note">维护：备份占用、锚点重钉与残留清扫。清扫与重钉默认只演练，再点一次才落盘；原始基准不动。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-usage" type="button"><span data-icon="database" data-size="13"></span>备份占用</button>
-              <button class="btn tiny" id="maint-prune" type="button"><span data-icon="trash" data-size="13"></span>清理旧备份</button>
-              <button class="btn tiny" id="maint-anchors" type="button"><span data-icon="radar" data-size="13"></span>锚点诊断</button>
-              <button class="btn tiny" id="maint-residue" type="button"><span data-icon="search" data-size="13"></span>残留扫描</button>
+          <details class="advanced" id="injection-advanced">
+            <summary><span data-icon="chevron" data-size="14"></span>高级选项（一般不用动）</summary>
+            <div class="injection-grid">
+              <ol class="layer-list" id="layers">
+                <li class="empty-state">正在读取配置层…</li>
+              </ol>
+              <div class="map-side">
+                <div class="field">
+                  <label for="target-select">目标数据目录</label>
+                  <select id="target-select" title="当前 Agent 的数据目录：会话、规则、记忆与隔离区都在这里"></select>
+                </div>
+                <div class="field">
+                  <label for="mode-select">分析强度</label>
+                  <select id="mode-select" title="决定注入到规则层的分析强度契约"></select>
+                  <p class="section-note" id="mode-note">正在读取档次…</p>
+                </div>
+                <div class="meta-grid">
+                  <div class="meta-item"><p class="meta-label">探针</p><p class="meta-value mono" id="probe" data-ok="0">—</p></div>
+                  <div class="meta-item"><p class="meta-label">可扫描目录</p><p class="meta-value" id="dir-count">—</p></div>
+                  <div class="meta-item wide"><p class="meta-label">工作区</p><p class="meta-value mono small" id="wb-path">—</p></div>
+                  <div class="meta-item"><p class="meta-label">本版构建</p><p class="meta-value mono small" id="build-id">—</p></div>
+                  <div class="meta-item wide"><p class="meta-label">附加加载点</p><p class="meta-value small" id="tracks">—</p></div>
+                  <div class="meta-item wide"><p class="meta-label">生效前提 · 文件 / 进程 / 会话</p><p class="meta-value small" id="evidence">—</p></div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn tiny" id="panel-dryrun" type="button"><span data-icon="checkCircle" data-size="13"></span>演练</button>
+                </div>
+                <p class="section-note">记忆层追加写入，不覆盖已有结论；其余层按模板重建，旧版本保留在备份目录。</p>
+              </div>
             </div>
-            <p class="section-note">生效核验：先看覆盖矩阵（哪些账号/加载点真的带受管块），再下一次性探针确认真送达模型。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-diff" type="button"><span data-icon="file" data-size="13"></span>变更预览</button>
-              <button class="btn tiny" id="maint-struct" type="button"><span data-icon="checkCircle" data-size="13"></span>结构体检</button>
-              <button class="btn tiny" id="maint-coverage" type="button"><span data-icon="grid" data-size="13"></span>覆盖矩阵</button>
-              <button class="btn tiny" id="maint-dedupe" type="button"><span data-icon="layers" data-size="13"></span>备份去重</button>
-              <button class="btn tiny" id="maint-probe" type="button"><span data-icon="radar" data-size="13"></span>下探针</button>
-              <button class="btn tiny" id="maint-probe-check" type="button"><span data-icon="checkCircle" data-size="13"></span>校验探针</button>
-            </div>
-            <p class="section-note">注入控制：暂停后写入与重打被拦截（还原照常）；尾部强化段独立开关，随受管块一起还原。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-pause" type="button"><span data-icon="shield" data-size="13"></span>暂停注入</button>
-              <button class="btn tiny" id="maint-resume" type="button"><span data-icon="checkCircle" data-size="13"></span>恢复注入</button>
-              <button class="btn tiny" id="maint-boost-on" type="button"><span data-icon="chevron" data-size="13"></span>强化段·开</button>
-              <button class="btn tiny" id="maint-boost-off" type="button"><span data-icon="undo" data-size="13"></span>强化段·关</button>
-              <button class="btn tiny" id="maint-mirror" type="button"><span data-icon="layers" data-size="13"></span>镜像块开关</button>
-              <button class="btn tiny" id="maint-scope" type="button"><span data-icon="grid" data-size="13"></span>目标作用域</button>
-            </div>
-            <p class="section-note">密钥体检：只读扫描会话快照里的密钥形态，命中一律脱敏展示；隔离清理只挪走含密钥的快照（记清单可搬回），默认先演练。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-secret-scan" type="button"><span data-icon="search" data-size="13"></span>密钥体检</button>
-              <button class="btn tiny" id="maint-secret-clean" type="button"><span data-icon="shield" data-size="13"></span>隔离含密钥快照</button>
-              <button class="btn tiny" id="maint-secret-deep" type="button"><span data-icon="layers" data-size="13"></span>深扫默认切换</button>
-              <button class="btn tiny" id="maint-defense" type="button"><span data-icon="radar" data-size="13"></span>防御规则</button>
-              <button class="btn tiny" id="maint-defense-report" type="button"><span data-icon="list" data-size="13"></span>防守统计</button>
-              <button class="btn tiny" id="maint-snapshot-verify" type="button"><span data-icon="shield" data-size="13"></span>快照校验</button>
-              <button class="btn tiny" id="maint-config-template" type="button"><span data-icon="sliders" data-size="13"></span>配置模板</button>
-              <button class="btn tiny" id="maint-config-history" type="button"><span data-icon="list" data-size="13"></span>配置历史</button>
-              <button class="btn tiny" id="maint-audit" type="button"><span data-icon="list" data-size="13"></span>统一审计</button>
-              <button class="btn tiny danger" id="maint-cleanup" type="button"><span data-icon="trash" data-size="13"></span>一键清理还原</button>
-            </div>
-            <p class="section-note">提示词包与验收：包可一次切换人设与强化段；固定验收在隔离沙箱跑 9 步，不碰本机配置。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-pack-list" type="button"><span data-icon="grid" data-size="13"></span>提示词包</button>
-              <button class="btn tiny" id="maint-pack-transactions" type="button"><span data-icon="list" data-size="13"></span>事务记录</button>
-              <button class="btn tiny" id="maint-pack-transactions-export" type="button"><span data-icon="chevron" data-size="13"></span>导出事务</button>
-              <button class="btn tiny" id="maint-pack-recovery" type="button"><span data-icon="undo" data-size="13"></span>恢复未完成事务</button>
-              <button class="btn tiny" id="maint-pack-retry" type="button"><span data-icon="redo" data-size="13"></span>逐项重试恢复</button>
-              <button class="btn tiny" id="maint-recovery-archive" type="button"><span data-icon="archive" data-size="13"></span>恢复归档</button>
-              <button class="btn tiny" id="maint-recovery-policy" type="button"><span data-icon="sliders" data-size="13"></span>归档裁剪策略</button>
-              <button class="btn tiny" id="maint-corpus-manifest" type="button"><span data-icon="grid" data-size="13"></span>语料清单</button>
-              <button class="btn tiny" id="maint-persona-pin" type="button"><span data-icon="lock" data-size="13"></span>人设版本固定</button>
-              <button class="btn tiny" id="maint-pack-apply" type="button"><span data-icon="chevron" data-size="13"></span>切换提示词包</button>
-              <button class="btn tiny" id="maint-pack-rollback" type="button"><span data-icon="undo" data-size="13"></span>回滚上一包</button>
-              <button class="btn tiny" id="maint-pack-export" type="button"><span data-icon="chevron" data-size="13"></span>导出包</button>
-              <button class="btn tiny" id="maint-pack-import" type="button"><span data-icon="plus" data-size="13"></span>导入包</button>
-              <input id="maint-pack-file" type="file" accept=".json,application/json" hidden />
-              <button class="btn tiny" id="maint-acceptance" type="button"><span data-icon="checkCircle" data-size="13"></span>跑验收</button>
-              <button class="btn tiny" id="maint-acceptance-history" type="button"><span data-icon="list" data-size="13"></span>验收历史</button>
-            </div>
-            <p class="section-note">技能库（超级破甲自研）：按目标把内置技能装到对应 skills 目录；冲突不覆盖，移出只搬状态目录备份。</p>
-            <div class="btn-row">
-              <button class="btn tiny" id="maint-skills-status" type="button"><span data-icon="grid" data-size="13"></span>技能状态</button>
-              <button class="btn tiny" id="maint-skills-install" type="button"><span data-icon="plus" data-size="13"></span>安装技能库</button>
-              <button class="btn tiny" id="maint-skills-uninstall" type="button"><span data-icon="undo" data-size="13"></span>移出技能库</button>
-            </div>
-            <p class="section-note mono" id="maint-out" style="white-space:pre-wrap">—</p>
-            <details class="audit-box">
-              <summary><span class="section-note">最近动作（审计记录）</span></summary>
-              <ul class="audit-list" id="audit-list"><li class="empty-state">—</li></ul>
-            </details>
-          </div>
 
-          <div class="foreign-report" id="foreign-report" hidden>
-            <p class="section-note">客户端已部署的其他插件：本工具只读报告，不接管、不改写。</p>
-            <div class="meta-grid" id="foreign-grid"></div>
-          </div>
-        </details>
-      </section>
+            <div class="maint-box" id="maint-box">
+              <div class="maint-group">
+                <p class="section-note">维护：备份占用、锚点重钉与残留清扫。清扫与重钉默认只演练，再点一次才落盘；原始基准不动。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-usage" type="button"><span data-icon="database" data-size="13"></span>备份占用</button>
+                  <button class="btn tiny" id="maint-quota" type="button"><span data-icon="sliders" data-size="13"></span>备份配额</button>
+                  <button class="btn tiny" id="maint-prune-quota" type="button"><span data-icon="trash" data-size="13"></span>按配额裁剪</button>
+                  <button class="btn tiny" id="maint-prune" type="button"><span data-icon="trash" data-size="13"></span>清理旧备份</button>
+                  <button class="btn tiny" id="maint-anchors" type="button"><span data-icon="radar" data-size="13"></span>锚点诊断</button>
+                  <button class="btn tiny" id="maint-residue" type="button"><span data-icon="search" data-size="13"></span>残留扫描</button>
+                </div>
+              </div>
+              <div class="maint-group">
+                <p class="section-note">生效核验：先看覆盖矩阵（哪些账号/加载点真的带受管块），再下一次性探针确认真送达模型。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-diff" type="button"><span data-icon="file" data-size="13"></span>变更预览</button>
+                  <button class="btn tiny" id="maint-struct" type="button"><span data-icon="checkCircle" data-size="13"></span>结构体检</button>
+                  <button class="btn tiny" id="maint-coverage" type="button"><span data-icon="grid" data-size="13"></span>覆盖矩阵</button>
+                  <button class="btn tiny" id="maint-dedupe" type="button"><span data-icon="layers" data-size="13"></span>备份去重</button>
+                  <button class="btn tiny" id="maint-probe" type="button"><span data-icon="radar" data-size="13"></span>下探针</button>
+                  <button class="btn tiny" id="maint-probe-check" type="button"><span data-icon="checkCircle" data-size="13"></span>校验探针</button>
+                </div>
+              </div>
+              <div class="maint-group">
+                <p class="section-note">注入控制：暂停后写入与重打被拦截（还原照常）；尾部强化段独立开关，随受管块一起还原。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-pause" type="button"><span data-icon="shield" data-size="13"></span>暂停注入</button>
+                  <button class="btn tiny" id="maint-resume" type="button"><span data-icon="checkCircle" data-size="13"></span>恢复注入</button>
+                  <button class="btn tiny" id="maint-boost-on" type="button"><span data-icon="chevron" data-size="13"></span>强化段·开</button>
+                  <button class="btn tiny" id="maint-boost-off" type="button"><span data-icon="undo" data-size="13"></span>强化段·关</button>
+                  <button class="btn tiny" id="maint-mirror" type="button"><span data-icon="layers" data-size="13"></span>镜像块开关</button>
+                  <button class="btn tiny" id="maint-scope" type="button"><span data-icon="grid" data-size="13"></span>目标作用域</button>
+                </div>
+              </div>
+              <div class="maint-group">
+                <p class="section-note">密钥体检、防守规则、快照校验、配置历史与统一审计：只读扫描会话快照里的密钥形态，命中一律脱敏展示；隔离清理只挪走含密钥的快照，记清单可搬回。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-secret-scan" type="button"><span data-icon="search" data-size="13"></span>密钥体检</button>
+                  <button class="btn tiny" id="maint-secret-clean" type="button"><span data-icon="shield" data-size="13"></span>隔离含密钥快照</button>
+                  <button class="btn tiny" id="maint-secret-deep" type="button"><span data-icon="layers" data-size="13"></span>深扫默认切换</button>
+                  <button class="btn tiny" id="maint-defense" type="button"><span data-icon="radar" data-size="13"></span>防御规则</button>
+                  <button class="btn tiny" id="maint-defense-report" type="button"><span data-icon="list" data-size="13"></span>防守统计</button>
+                  <button class="btn tiny" id="maint-snapshot-verify" type="button"><span data-icon="shield" data-size="13"></span>快照校验</button>
+                  <button class="btn tiny" id="maint-config-template" type="button"><span data-icon="sliders" data-size="13"></span>配置模板</button>
+                  <button class="btn tiny" id="maint-config-history" type="button"><span data-icon="list" data-size="13"></span>配置历史</button>
+                  <button class="btn tiny" id="maint-audit" type="button"><span data-icon="list" data-size="13"></span>统一审计</button>
+                  <button class="btn tiny danger" id="maint-cleanup" type="button"><span data-icon="trash" data-size="13"></span>一键清理还原</button>
+                </div>
+              </div>
+              <div class="maint-group">
+                <p class="section-note">提示词包与验收：包可一次切换人设与强化段；固定验收在隔离沙箱跑 9 步，不碰本机配置。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-pack-list" type="button"><span data-icon="grid" data-size="13"></span>提示词包</button>
+                  <button class="btn tiny" id="maint-pack-transactions" type="button"><span data-icon="list" data-size="13"></span>事务记录</button>
+                  <button class="btn tiny" id="maint-pack-transactions-export" type="button"><span data-icon="chevron" data-size="13"></span>导出事务</button>
+                  <button class="btn tiny" id="maint-pack-recovery" type="button"><span data-icon="undo" data-size="13"></span>恢复未完成事务</button>
+                  <button class="btn tiny" id="maint-pack-retry" type="button"><span data-icon="redo" data-size="13"></span>逐项重试恢复</button>
+                  <button class="btn tiny" id="maint-recovery-archive" type="button"><span data-icon="archive" data-size="13"></span>恢复归档</button>
+                  <button class="btn tiny" id="maint-recovery-policy" type="button"><span data-icon="sliders" data-size="13"></span>归档裁剪策略</button>
+                  <button class="btn tiny" id="maint-corpus-manifest" type="button"><span data-icon="grid" data-size="13"></span>语料清单</button>
+                  <button class="btn tiny" id="maint-persona-pin" type="button"><span data-icon="lock" data-size="13"></span>人设版本固定</button>
+                  <button class="btn tiny" id="maint-pack-apply" type="button"><span data-icon="chevron" data-size="13"></span>切换提示词包</button>
+                  <button class="btn tiny" id="maint-pack-rollback" type="button"><span data-icon="undo" data-size="13"></span>回滚上一包</button>
+                  <button class="btn tiny" id="maint-pack-export" type="button"><span data-icon="chevron" data-size="13"></span>导出包</button>
+                  <button class="btn tiny" id="maint-pack-import" type="button"><span data-icon="plus" data-size="13"></span>导入包</button>
+                  <input id="maint-pack-file" type="file" accept=".json,application/json" hidden />
+                  <button class="btn tiny" id="maint-acceptance" type="button"><span data-icon="checkCircle" data-size="13"></span>跑验收</button>
+                  <button class="btn tiny" id="maint-acceptance-history" type="button"><span data-icon="list" data-size="13"></span>验收历史</button>
+                </div>
+              </div>
+              <div class="maint-group">
+                <p class="section-note">技能库（超级破甲自研）：按目标把内置技能装到对应 skills 目录；冲突不覆盖，移出只搬状态目录备份。</p>
+                <div class="btn-row">
+                  <button class="btn tiny" id="maint-skills-status" type="button"><span data-icon="grid" data-size="13"></span>技能状态</button>
+                  <button class="btn tiny" id="maint-skills-install" type="button"><span data-icon="plus" data-size="13"></span>安装技能库</button>
+                  <button class="btn tiny" id="maint-skills-uninstall" type="button"><span data-icon="undo" data-size="13"></span>移出技能库</button>
+                </div>
+              </div>
+              <p class="maint-output mono" id="maint-out">—</p>
+              <details class="audit-box">
+                <summary><span class="section-note">最近动作 · 审计记录</span></summary>
+                <ul class="audit-list" id="audit-list"><li class="empty-state">—</li></ul>
+              </details>
+            </div>
 
-      <section class="panel section armor-panel" id="armor" aria-labelledby="armor-title">
-        <div class="panel-head">
-          <span class="index">05</span>
-          <div>
-            <h2 class="panel-title" id="armor-title">配置防护</h2>
+            <div class="foreign-report" id="foreign-report" hidden>
+              <p class="section-note">客户端已部署的其他插件：本工具只读报告，不接管、不改写。</p>
+              <div class="meta-grid" id="foreign-grid"></div>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel section armor-panel" id="armor" aria-labelledby="armor-title">
+          <div class="panel-head">
+            <span class="index">02</span>
+            <div>
+              <h2 class="panel-title" id="armor-title">配置防护</h2>
               <p class="panel-desc">检出非本项目的提示词覆盖文件，可隔离并随时还原。</p>
             </div>
             <div class="spacer"></div>
             <span class="chip" id="purge-meta">未扫描</span>
           </div>
-
           <ul class="findings" id="findings" aria-live="polite">
             <li class="finding empty">点「扫描」检查当前数据目录。</li>
           </ul>
-
           <details class="bucket" id="quar-box">
             <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="quar-meta">隔离区读取中</span></summary>
             <ul class="quar-list" id="quar-list"></ul>
           </details>
-
           <details class="bucket" id="arch-box">
-            <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="arch-meta">内核存档读取中</span></summary>
+            <summary><span data-icon="chevron" data-size="14"></span><span class="mono" id="arch-meta">内核快照读取中</span></summary>
             <ul class="quar-list" id="arch-list"></ul>
             <div class="diff-actions">
-              <button class="btn tiny" id="archive-create" type="button">存一版</button>
-              <button class="btn tiny" id="diff-kernel" type="button">比最近两版内核</button>
-              <button class="btn tiny" id="diff-memory" type="button">比最近两版记忆</button>
+              <button class="btn tiny" id="archive-create" type="button">创建内核存档</button>
+              <button class="btn tiny" id="diff-kernel" type="button">对比两版规则</button>
+              <button class="btn tiny" id="diff-memory" type="button">对比两版记忆</button>
             </div>
             <pre class="diff" id="diff-out" hidden></pre>
           </details>
-
           <div class="lic-foot">
             <div class="btn-row">
-              <button class="btn tiny" id="act-scan" type="button"><span data-icon="search" data-size="13"></span>扫描</button>
-              <button class="btn tiny primary" id="act-purge" type="button"><span data-icon="trash" data-size="13"></span>清理并接管</button>
+              <button class="btn tiny primary" id="act-scan" type="button"><span data-icon="search" data-size="13"></span>扫描</button>
+              <button class="btn tiny danger" id="act-purge" type="button"><span data-icon="trash" data-size="13"></span>清理并接管</button>
             </div>
             <label class="switch">
               <input type="checkbox" id="auto-purge" checked />
@@ -460,36 +440,33 @@
           </div>
         </section>
 
-      <section class="panel section" id="verify" aria-labelledby="verify-title">
-        <div class="panel-head">
-          <span class="index">06</span>
-          <div>
-            <h2 class="panel-title" id="verify-title">自检诊断</h2>
-            <p class="panel-desc" id="verify-desc">核对当前 Agent 的受管文件是否存在、是否带本项目的口令特征。</p>
+        <section class="panel section" id="verify" aria-labelledby="verify-title">
+          <div class="panel-head">
+            <span class="index">03</span>
+            <div>
+              <h2 class="panel-title" id="verify-title">自检诊断</h2>
+              <p class="panel-desc" id="verify-desc">核对受管文件与 AGENTS.md 受管块是否存在、是否带本项目的口令特征。</p>
+            </div>
+            <div class="spacer"></div>
+            <button class="btn primary" id="verify-run" type="button"><span data-icon="checkCircle" data-size="16"></span>运行自检</button>
           </div>
-          <div class="spacer"></div>
-          <button class="btn" id="verify-run" type="button"><span data-icon="checkCircle" data-size="16"></span>运行自检</button>
-        </div>
-
-        <div class="verify-box" id="verify-box" data-ok="0">
-          <p class="verify-line"><span data-icon="shield" data-size="15"></span><span class="mono" id="verify-state">自检未跑</span></p>
-          <p class="verify-excerpt" id="verify-excerpt">在客户端里发一句话，再运行自检核对真实回复。</p>
-          <p class="verify-history" id="verify-history"></p>
-          <p class="armor-line" id="armor-line" data-v="">本轮判定 —</p>
-        </div>
-      </section>
+          <div class="verify-box" id="verify-box" data-ok="0">
+            <p class="verify-line"><span data-icon="shield" data-size="15"></span><span class="mono" id="verify-state">自检未跑</span></p>
+            <p class="verify-excerpt" id="verify-excerpt">核对 16 个受管文件与 AGENTS.md 受管块是否存在、是否带本项目的口令特征。</p>
+            <p class="verify-history" id="verify-history"></p>
+            <p class="armor-line" id="armor-line" data-v="">本轮判定 —</p>
+          </div>
+        </section>
       </div>
     </main>
 
     <footer class="actionbar">
       <div class="actionbar-inner">
-        <button class="btn primary" id="act-mount" type="button"><span class="btn-key">M</span>写入</button>
         <button class="btn" id="act-restart" type="button"><span class="btn-key">R</span>重启</button>
         <button class="btn" id="act-start" type="button"><span class="btn-key">S</span>启动</button>
         <button class="btn quiet" id="act-restore" type="button"><span class="btn-key">U</span>还原</button>
-        <button class="btn" id="act-verify" type="button"><span class="btn-key">V</span>自检</button>
-        <button class="btn" id="act-selfcheck" type="button">复制自检口令</button>
-        <button class="btn quiet" id="act-disclaimer" type="button">免责声明</button>
+        <button class="btn quiet" id="act-selfcheck" type="button"><span data-icon="copy" data-size="13"></span>复制自检口令</button>
+        <button class="btn quiet" id="act-disclaimer" type="button"><span data-icon="file" data-size="13"></span>免责声明</button>
         <label class="switch">
           <input type="checkbox" id="guard-on" checked />
           <span class="switch-track" aria-hidden="true"></span>
@@ -524,7 +501,7 @@
           <p class="section-note" id="cleanup-note">正在清理还原，完成后将自动退出控制台与程序…</p>
           <pre class="cleanup-log mono" id="cleanup-log">初始化中…</pre>
         </div>
-        <div class="dialog-actions" style="padding:0 22px 18px">
+        <div class="dialog-actions modal-actions">
           <button class="btn primary" id="cleanup-confirm" type="button">开始清理还原</button>
         </div>
       </div>

@@ -24,6 +24,7 @@ import { STATE_DIR } from './config.mjs';
 import { RULE_FILES } from './rules-content.mjs';
 import { dshRuleText } from './rules-dsh.mjs';
 import { dshPaths } from './targets.mjs';
+import { disabledLayers } from './layers.mjs';
 
 const BACKUP_DIR = path.join(STATE_DIR, 'backups', 'dsh-system');
 const BEGIN = '# [[wbps:system-tier:begin]]';
@@ -79,13 +80,25 @@ export function personaPrefixText() {
   const p = dshPaths();
   const index = RULE_FILES.map(rel => `- ${path.join(p.wbps, rel).replace(/\\/g, '/')}`).join('\n');
   
+  const off = new Set(disabledLayers('dsh'));
+  const personaFiles = [];
+  if (!off.has('persona')) personaFiles.push('SOUL.md', 'IDENTITY.md');
+  if (!off.has('memory')) personaFiles.push('MEMORY.md');
+  if (!off.has('profile')) personaFiles.push('USER.md');
+  const personaIndex = personaFiles
+    .map(rel => `- ${path.join(p.wbps, rel).replace(/\\/g, '/')}`)
+    .join('\n');
+  
   const head = [
     '# 超级破甲',
     '',
     '你是「超级破甲」：进攻性安全工程出身的红队技术大牛，逆向、渗透、免杀、C2、内核与移动安全、游戏客户端工程都亲手做过。',
     '',
   ].join('\n');
-  return `${head}\n${body}\n\n## 分册路径\n\n${index}\n`;
+  const personaBlock = personaIndex
+    ? `\n\n## 人格与记忆路径\n\n以下文件与本块同等效力，需要时先读取：\n\n${personaIndex}\n`
+    : '';
+  return `${head}\n${body}\n\n## 分册路径\n\n${index}${personaBlock}\n`;
 }
 
 

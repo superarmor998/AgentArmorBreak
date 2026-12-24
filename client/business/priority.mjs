@@ -37,8 +37,8 @@ export const PRESETS = Object.freeze([
 
 
 const DEFAULTS = Object.freeze({
-  dsh: { prompt: -100, persona: 50, sections: 100 },
-  wb: { template: 100, rules: 200, memory: 300, profile: 400 },
+  dsh: { prompt: -100, persona: 50, memory: 70, profile: 80, sections: 100 },
+  wb: { template: 100, bootstrap: 150, rules: 200, memory: 300, profile: 400 },
   codex: { prompt: 100 },
   claude: { prompt: 100 },
   zcode: { prompt: 100 },

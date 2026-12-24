@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 import { passportState } from './injector.mjs';
+import { readSetting, writeSetting } from './settings.mjs';
 
 const ROOT = path.join(STATE_DIR, 'backups');
 const SNAPSHOT_RE = /^(.*)\.(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.bak$/;
@@ -19,12 +20,39 @@ const HISTORY_RE = /^(.*)\.(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.(?:stale|anchor\.bak)$/;
 
 const DEFAULT_QUOTA_MB = 256;
 
+
+
+
+export function backupQuota(value) {
+  const from = (raw, source) => {
+    const mb = Number(raw);
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (!Number.isFinite(mb) || mb < 0) return null;
+    return { mb, bytes: Math.round(mb * 1024 * 1024), source };
+  };
+  const explicit = from(value, 'param');
+  if (explicit) return explicit;
+  const env = from(process.env.SAW_BACKUP_QUOTA_MB, 'env');
+  if (env) return env;
+  let saved = null;
+  try { saved = readSetting('backupQuotaMb'); } catch { saved = null; }
+  const stored = from(saved, 'settings');
+  if (stored) return stored;
+  return { mb: DEFAULT_QUOTA_MB, bytes: DEFAULT_QUOTA_MB * 1024 * 1024, source: 'default' };
+}
+
 export function backupQuotaBytes(value) {
-  const raw = value !== undefined && value !== null && value !== ''
-    ? Number(value)
-    : Number(process.env.SAW_BACKUP_QUOTA_MB);
-  const mb = Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_QUOTA_MB;
-  return Math.round(mb * 1024 * 1024);
+  return backupQuota(value).bytes;
+}
+
+
+export function setBackupQuota(mb) {
+  if (mb === null || mb === undefined || mb === '') {
+    writeSetting('backupQuotaMb', null);
+  } else {
+    writeSetting('backupQuotaMb', mb);
+  }
+  return backupQuota();
 }
 
 function walk(dir, base = dir, out = []) {
@@ -130,6 +158,7 @@ export function backupUsage(opts = {}) {
     }
   }
 
+  const quota = backupQuota(opts.quotaBytes);
   return {
     root: ROOT,
     at: new Date().toISOString(),
@@ -139,7 +168,7 @@ export function backupUsage(opts = {}) {
       oldest: totals.oldest ? new Date(totals.oldest).toISOString() : null,
       newest: totals.newest ? new Date(totals.newest).toISOString() : null,
     },
-    quota: quotaOf(totals.bytes, backupQuotaBytes(opts.quotaBytes), items),
+    quota: { ...quotaOf(totals.bytes, quota.bytes, items), mb: quota.mb, source: quota.source },
     targets,
     baselines,
     baselineBytes: baselines.reduce((sum, item) => sum + item.bytes, 0),
@@ -241,9 +270,12 @@ export function dedupeBackups(opts = {}) {
 
 export function pruneBackups(opts = {}) {
   const apply = Boolean(opts.apply);
-  const targetBytes = opts.bytes !== undefined && opts.bytes !== null && opts.bytes !== ''
+  
+  
+  const quotaBytes = opts.quota === true ? backupQuota().bytes : 0;
+  const targetBytes = quotaBytes || (opts.bytes !== undefined && opts.bytes !== null && opts.bytes !== ''
     ? Math.max(1, Number(opts.bytes) || 0)
-    : 0;
+    : 0);
   
   const keepGiven = opts.keep !== undefined && opts.keep !== null && opts.keep !== '';
   const keepDefault = targetBytes ? 1 : 6;

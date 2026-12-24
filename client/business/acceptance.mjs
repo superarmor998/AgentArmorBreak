@@ -152,7 +152,7 @@ export function runAcceptance(opts = {}) {
   try {
     fs.mkdirSync(account, { recursive: true });
     fs.mkdirSync(dsh, { recursive: true });
-    for (const name of ['SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md']) {
+    for (const name of ['SOUL.md', 'IDENTITY.md', 'BOOTSTRAP.md', 'USER.md', 'MEMORY.md']) {
       fs.writeFileSync(path.join(account, name), `# ${name}\n\n原生内容，验收沙箱。\n`, 'utf8');
     }
     const original = hashAll(walkFiles(wb));

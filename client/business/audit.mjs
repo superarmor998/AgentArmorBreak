@@ -8,8 +8,9 @@ import { acceptanceHistory } from './acceptance.mjs';
 import { TARGET_IDS } from './targets.mjs';
 import { listSnapshots, verifyHistory as snapshotVerifyHistory } from './snapshots.mjs';
 import { structCheckHistory } from './structcheck.mjs';
+import { journalHistory } from './journal.mjs';
 
-const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot', 'struct'];
+const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot', 'struct', 'journal'];
 
 function normalizedSource(value) {
   const source = String(value || 'all').toLowerCase();
@@ -88,9 +89,11 @@ function event(source, item) {
       ? `应用 ${item.appliedCount || 0} 段，${item.diffCount || 0} 处变更，${item.failedCount || 0} 段失败`
       : source === 'snapshot'
         ? `校验 ${item.checked || 0} 个快照，${item.broken || 0} 个损坏${item.mode === 'one' ? '（单点）' : ''}`
-        : source === 'struct'
-          ? `体检 ${item.files || 0} 个文件，${item.broken || 0} 个不合格${item.codes?.length ? `（${item.codes.join('，')}）` : ''}`
-          : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
+          : source === 'struct'
+            ? `体检 ${item.files || 0} 个文件，${item.broken || 0} 个不合格${item.codes?.length ? `（${item.codes.join('，')}）` : ''}`
+            : source === 'journal'
+              ? `收尾 ${item.counts?.total || 0} 个未完成写入：复原 ${item.counts?.restored || 0}，已完成 ${item.counts?.completed || 0}，无法复原 ${item.counts?.unresolved || 0}${item.remaining ? `，仍待处理 ${item.remaining}` : ''}`
+              : (item.error || item.hint || (source === 'acceptance' ? `验收 ${item.passed || 0}/${item.total || 0} 步` : `${item.before || '—'} → ${item.after || '—'}`)),
     unresolved: source === 'transaction' && item.ok === false && Array.isArray(item.failed) && item.failed.length > 0,
   };
 }
@@ -121,6 +124,10 @@ export function auditView(opts = {}) {
   if (source === 'all' || source === 'struct') {
     
     for (const item of structCheckHistory(200).items) entries.push(event('struct', item));
+  }
+  if (source === 'all' || source === 'journal') {
+    
+    for (const item of journalHistory(200).items) entries.push(event('journal', item));
   }
   const since = normalizedSince(opts.since);
   entries.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));

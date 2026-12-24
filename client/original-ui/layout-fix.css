@@ -1,53 +1,48 @@
-.grid-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, .85fr);
-  gap: 18px;
-}
-.grid-2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px;
-}
-.injection-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(250px, .75fr);
-  gap: 22px;
-}
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.panel.tight {
-  padding: 18px;
-}
-.panel.log-panel {
-  display: flex;
-  flex-direction: column;
-}
-.panel.armor-panel {
-  display: flex;
-  flex-direction: column;
-}
 .panel.log-panel .events {
   flex: 1 1 auto;
 }
-.toolbox-entry {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.toolbox-entry p {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.toolbox-entry .btn {
+.toolbox-entry .btn-row {
   align-self: flex-start;
 }
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .grid-main,
   .grid-2,
   .injection-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .panel.quick {
+    width: 100%;
+  }
+}
+@media print {
+  body::before,
+  .topbar,
+  .actionbar,
+  .notice,
+  .modal,
+  .toast-float,
+  .console-actions,
+  .advanced {
+    display: none !important;
+  }
+  body,
+  .panel,
+  .console-head,
+  .hero-main {
+    background: #fff !important;
+    box-shadow: none !important;
+  }
+  .app {
+    max-width: none;
+    padding: 0;
+  }
+  .hero,
+  .nav-home {
+    display: block;
+  }
+  .panel,
+  .console-head {
+    break-inside: avoid;
+    margin-top: 12px;
   }
 }
