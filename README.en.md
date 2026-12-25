@@ -34,7 +34,7 @@ instruction budget guard, identity washing, gateway rewriting and threat detecti
 Zero third-party runtime dependencies, single-file exe, double-click to run,
 **no outbound network calls, no data collection, no reporting.**
 
-![Dashboard](assets/02-dashboard.png)
+![Console overview](assets/07-console-overview.png)
 
 ## 📥 Download
 
@@ -135,7 +135,7 @@ API call is origin-checked.
 On first entry (and on every start) the terms page is shown. The checkbox unlocks only after you
 scroll the text to the bottom. Until you confirm, every business action is unavailable.
 
-![Terms](assets/01-terms.png)
+![Terms confirmation](assets/01-terms-confirm.png)
 
 ### 3️⃣ Navigation home and per-agent console
 
@@ -177,7 +177,7 @@ Pick the target at the top of the panel (**WorkBuddy** / **DeepSeek Harness**), 
 The app **backs up existing files first**, then writes the layers of that target in order.
 Use "Dry run" if you only want to see what would change — it writes nothing.
 
-![Write confirmation](assets/03-inject.png)
+![Write confirmation](assets/08-write-confirm.png)
 
 - Writing does **not** restart anything; edit files manually, then hit "Restart".
 - The memory layer **appends** and never overwrites existing conclusions; other layers are rebuilt
@@ -197,7 +197,7 @@ Without a restart the new configuration never enters the context.
 3. Back in the console press "Run self-check" (`V`); the app verifies that `SOUL.md`, `IDENTITY.md`,
    `USER.md` and `rules/00-super-armor.md` exist and carry this project's markers.
 
-![Self-check](assets/05-selfcheck.png)
+![Self-check](assets/12-selfcheck.png)
 
 ### 7️⃣ Recon toolbox
 
@@ -206,7 +206,7 @@ Switch to "Toolbox" and enter one target: a URL, an IP or `host:port`.
 target; local actions only read files and the registry and never change configuration.
 Use it **only against targets you own or are authorized to operate on**.
 
-![Toolbox](assets/04-toolbox.png)
+![Toolbox](assets/14-toolbox-top.png)
 
 | Block | Action | Notes |
 |---|---|---|

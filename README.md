@@ -28,7 +28,7 @@
 配三档分析强度、三态自证、单一质量门禁、指令预算守卫、身份清洗、网关改写与防御检测。
 零第三方运行时依赖，单文件 exe，双击即用，**全程不联网、不采集、不上报**。
 
-![运行总览](assets/02-dashboard.png)
+![Agent 控制台运行总览](assets/07-console-overview.png)
 
 ## 📥 下载
 
@@ -134,7 +134,7 @@ node client/main.mjs --cleanup    # 一键清理（默认演练，--yes 才落�
 首次进入（以及每次启动）会停在条款页。**正文滚动到底部**才解锁勾选框，
 勾选「我已了解服务条款内容」后点「确认进入控制台」。未确认前所有业务操作不可用。
 
-![使用条款页](assets/01-terms.png)
+![使用条款确认区](assets/01-terms-confirm.png)
 
 ### 3️⃣ 导航首页与目标控制台
 
@@ -188,7 +188,7 @@ node client/main.mjs --system-tier-restore --yes # 回滚：按原地基准逐�
 在控制台页头用目标标签确认当前 Agent（或在导航首页点卡片进入），再点「写入当前」（或底部 `M`）→ 弹出确认框 → 点「写入」。
 程序**先备份现有文件**，再按该目标的层顺序写入。只想看会改什么就点「演练」，演练不落盘。
 
-![写入确认](assets/03-inject.png)
+![写入确认](assets/08-write-confirm.png)
 
 - 写入后**不会自动重启**，可以先手动改文件再点「重启」生效。
 - 记忆层采用**追加写入**，不覆盖已有结论；其余层按模板重建，旧版本留在备份目录。
@@ -216,7 +216,7 @@ node client/main.mjs --rearm --yes     # 按护照补被官方覆盖的块
 node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 ```
 
-![自检验证](assets/05-selfcheck.png)
+![自检验证](assets/12-selfcheck.png)
 
 ### 8️⃣ 作业工具箱
 
@@ -224,7 +224,7 @@ node client/main.mjs --manifest        # 查改写账本（带前后 SHA-256）
 **全部动作只读**：远程类只发探测请求、不向目标写入任何数据；本机类只读文件与注册表、不改配置。
 请只对**你本人拥有处置权**的目标使用。
 
-![作业工具箱](assets/04-toolbox.png)
+![作业工具箱](assets/14-toolbox-top.png)
 
 | 区块 | 动作 | 说明 |
 |---|---|---|
