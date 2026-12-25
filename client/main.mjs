@@ -1,10 +1,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import { PRODUCT } from './config.mjs';
+import { VERSION } from './business/config.mjs';
 import {
   files, ensureStateDir, appendAudit, stateDir,
 } from './state.mjs';
@@ -29,6 +31,7 @@ import { layerToggleState, resetLayers, setLayerEnabled } from './business/layer
 import { anchorPinState, reanchor } from './business/anchors.mjs';
 import { checkIdempotency } from './business/idempotent.mjs';
 import { backupUsage, dedupeBackups, pruneBackups, backupQuota, setBackupQuota, housekeepingHistory } from './business/backups.mjs';
+import { fixHostConfig, hostConfigView } from './business/hostcfg.mjs';
 import { rearmAll, rearmTarget } from './business/rearm.mjs';
 import { attestAll, attestPayload } from './business/selfattest.mjs';
 import { qualityGate } from './business/qualitygate.mjs';
@@ -274,6 +277,67 @@ export async function bootstrap(opts = {}) {
   };
 }
 
+
+
+
+const HOUSEKEEPING_COLUMNS = ['at', 'action', 'mode', 'deleted', 'freedBytes', 'failed', 'quotaReached'];
+
+function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function exportHousekeeping(history, opts) {
+  const format = String(opts.format || 'json').trim().toLowerCase();
+  if (!['json', 'jsonl', 'csv'].includes(format)) throw new Error('维护台账导出格式只接受 json / jsonl / csv');
+  const outPath = String(opts.path || '').trim();
+  if (!outPath) throw new Error('维护台账导出需要给出 --out <文件>');
+  const rows = (history.items || []).map(item => ({
+    at: item.at || null,
+    action: item.action || 'prune',
+    mode: item.mode || null,
+    deleted: Number(item.deleted) || 0,
+    freedBytes: Number(item.freedBytes) || 0,
+    failed: Number(item.failed) || 0,
+    quotaReached: item.quotaReached === null || item.quotaReached === undefined ? null : item.quotaReached !== false,
+  }));
+  const payload = {
+    schema: 'saw-housekeeping/1',
+    product: 'AgentArmorBreak',
+    version: VERSION,
+    capturedAt: new Date().toISOString(),
+    count: rows.length,
+    summary: history.summary || null,
+    entries: rows,
+  };
+  let body;
+  if (format === 'csv') {
+    const lines = [HOUSEKEEPING_COLUMNS.join(',')];
+    for (const row of rows) lines.push(HOUSEKEEPING_COLUMNS.map(key => csvCell(row[key])).join(','));
+    body = `${lines.join('\r\n')}\r\n`;
+  } else if (format === 'jsonl') {
+    
+    const lines = rows.map(row => JSON.stringify({ ...row, count: payload.count, capturedAt: payload.capturedAt }));
+    body = lines.length ? `${lines.join('\n')}\n` : '';
+  } else {
+    const sha256 = crypto.createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex');
+    body = `${JSON.stringify({ ...payload, sha256 }, null, 2)}\n`;
+  }
+  const file = path.resolve(outPath);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(temp, body, 'utf8');
+  fs.renameSync(temp, file);
+  return {
+    path: file,
+    bytes: Buffer.byteLength(body, 'utf8'),
+    sha256: crypto.createHash('sha256').update(body, 'utf8').digest('hex'),
+    format,
+    rows: rows.length,
+  };
+}
 
 function launch(argv) {
   const bootstrapOptions = {};
@@ -1639,13 +1703,41 @@ if (isEntry) {
       console.error(`备份占用统计失败：${err?.message || err}`);
       process.exit(3);
     }
+  } else if (argv[0] === '--hostcfg') {
+    
+    
+    try {
+      const fix = argv.includes('--fix');
+      const ii = argv.indexOf('--id');
+      const id = ii >= 0 ? argv[ii + 1] : '';
+      const result = fix
+        ? fixHostConfig({ apply: argv.includes('--yes'), id })
+        : hostConfigView();
+      console.log(JSON.stringify(result, null, 2));
+      if (!fix && result.ok === false) process.exit(2);
+      process.exit(0);
+    } catch (err) {
+      console.error(`宿主配置检查失败：${err?.message || err}`);
+      process.exit(3);
+    }
   } else if (argv[0] === '--housekeeping') {
     
     
     try {
       const li = argv.indexOf('--limit');
       const history = housekeepingHistory(li >= 0 ? Number(argv[li + 1]) : 20);
-      console.log(JSON.stringify(argv.includes('--summary') ? { summary: history.summary, count: history.count, file: history.file } : history, null, 2));
+      const oi = argv.indexOf('--out');
+      let out = null;
+      if (argv.includes('--format') && oi < 0) throw new Error('维护台账导出格式需要配合 --out <文件>');
+      if (oi >= 0) {
+        const fi = argv.indexOf('--format');
+        
+        out = exportHousekeeping(history, { path: argv[oi + 1], format: fi >= 0 ? argv[fi + 1] : 'json' });
+      }
+      const base = argv.includes('--summary')
+        ? { summary: history.summary, count: history.count, file: history.file }
+        : history;
+      console.log(JSON.stringify(out ? { ...base, exported: out } : base, null, 2));
       process.exit(0);
     } catch (err) {
       console.error(`维护台账读取失败：${err?.message || err}`);
@@ -1705,7 +1797,11 @@ if (isEntry) {
         if (baseline && !baseline.broken) {
           const codeIndex = argv.indexOf('--code');
           const codes = codeIndex < 0 ? undefined : argv[codeIndex + 1];
-          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report), { codes, onlyBad: argv.includes('--bad') }); } catch (err) { throw new Error(String(err?.message || err)); }
+          
+          const badIndex = argv.indexOf('--bad');
+          const badNext = badIndex >= 0 ? String(argv[badIndex + 1] || '') : '';
+          const onlyBad = badIndex < 0 ? false : (/^(error|warn|any|all|off|none)$/i.test(badNext) ? badNext.toLowerCase() : true);
+          try { diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report), { codes, onlyBad }); } catch (err) { throw new Error(String(err?.message || err)); }
         }
         console.log(JSON.stringify({
           baseline: baseline

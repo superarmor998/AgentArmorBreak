@@ -21,6 +21,7 @@ import { TARGETS, TARGET_IDS, targetById } from './business/targets.mjs';
 import { changePreview } from './business/diffview.mjs';
 import { scanPath as scanStructPath, scanTarget as scanStructTarget, structCheckHistory } from './business/structcheck.mjs';
 import { hostVersionAll, hostVersionHistory, probeHostVersion } from './business/hostversion.mjs';
+import { fixHostConfig, hostConfigHistory, hostConfigView } from './business/hostcfg.mjs';
 import { journalState, journalHistory } from './business/journal.mjs';
 import { anchorPinState, diagnoseAnchors, reanchor, repairAnchors } from './business/anchors.mjs';
 import { layerToggleState, resetLayers, setLayerEnabled } from './business/layers.mjs';
@@ -341,6 +342,22 @@ export function createConsoleServer(opts = {}) {
       }));
     }
     
+    if (pathname === '/api/hostcfg' && method === 'GET') {
+      if (url.searchParams.get('history') === '1') {
+        return sendJson(res, await guard(() => hostConfigHistory(Number(url.searchParams.get('limit')) || 20)));
+      }
+      return sendJson(res, await guard(() => hostConfigView()));
+    }
+    if (pathname === '/api/hostcfg' && method === 'POST') {
+      
+      const body = await readJson(req);
+      const result = await guard(() => fixHostConfig({ apply: body.apply === true, id: body.id || '' }));
+      if (Array.isArray(result.changed) && result.changed.length) {
+        audit('hostcfg-fix', { changed: result.changed.map(item => item.id), backup: result.backup });
+        event('hostcfg', `还原 ${result.changed.length} 项宿主配置`, 'ok');
+      }
+      return sendJson(res, result);
+    }
     if (pathname === '/api/host-version' && method === 'GET') {
       if (url.searchParams.get('history') === '1') {
         return sendJson(res, await guard(() => hostVersionHistory(Number(url.searchParams.get('limit')) || 20)));
@@ -1106,9 +1123,10 @@ export function createConsoleServer(opts = {}) {
         if (baseline && !baseline.broken) {
           
           try {
+            const bad = String(url.searchParams.get('bad') || '');
             diffDetail = summarizeBaselineDiff(compareDoctorBaseline(report), {
               codes: url.searchParams.get('code') || undefined,
-              onlyBad: url.searchParams.get('bad') === '1',
+              onlyBad: bad === '' ? false : (bad === '1' ? true : bad.toLowerCase()),
             });
           } catch { diffDetail = null; }
         }

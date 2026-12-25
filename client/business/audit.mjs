@@ -10,8 +10,9 @@ import { listSnapshots, verifyHistory as snapshotVerifyHistory } from './snapsho
 import { structCheckHistory } from './structcheck.mjs';
 import { journalHistory } from './journal.mjs';
 import { housekeepingHistory } from './backups.mjs';
+import { hostConfigHistory } from './hostcfg.mjs';
 
-const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot', 'struct', 'journal', 'housekeeping'];
+const SOURCES = ['config', 'pack', 'transaction', 'acceptance', 'snapshot', 'struct', 'journal', 'housekeeping', 'hostcfg'];
 
 function normalizedSource(value) {
   const source = String(value || 'all').toLowerCase();
@@ -152,6 +153,9 @@ function event(source, item) {
             ? `体检 ${item.files || 0} 个文件，${item.broken || 0} 个不合格${item.codes?.length ? `（${item.codes.join('，')}）` : ''}`
             : source === 'journal'
               ? `收尾 ${item.counts?.total || 0} 个未完成写入：复原 ${item.counts?.restored || 0}，已完成 ${item.counts?.completed || 0}，无法复原 ${item.counts?.unresolved || 0}${item.remaining ? `，仍待处理 ${item.remaining}` : ''}`
+              : source === 'hostcfg'
+                ? `还原 ${Array.isArray(item.changed) ? item.changed.length : 0} 项宿主配置`
+                  + `${Array.isArray(item.changed) && item.changed.length ? '：' + item.changed.slice(0, 3).map(one => `${one.id} ${one.from} → ${one.to}`).join('，') : ''}`
               : source === 'housekeeping'
                 ? `${item.action === 'dedupe' ? '合并重复备份' : '按' + (item.mode === 'quota' ? '配额' : item.mode === 'bytes' ? '字节' : '代数') + '清理'} `
                   + `${item.deleted || 0} 项，释放 ${((item.freedBytes || 0) / 1024 / 1024).toFixed(1)} MB`
@@ -192,6 +196,11 @@ export function auditView(opts = {}) {
   if (source === 'all' || source === 'journal') {
     
     for (const item of journalHistory(200).items) entries.push(event('journal', item));
+  }
+  if (source === 'all' || source === 'hostcfg') {
+    
+    
+    for (const item of hostConfigHistory(200).items) entries.push(event('hostcfg', item));
   }
   if (source === 'all' || source === 'housekeeping') {
     

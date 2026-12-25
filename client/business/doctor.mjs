@@ -29,6 +29,7 @@ import { probeHostVersion, hostVersionHistory } from './hostversion.mjs';
 import { journalState } from './journal.mjs';
 import { disabledLayers } from './layers.mjs';
 import { compareDoctorBaseline } from './doctor-baseline.mjs';
+import { hostConfigView } from './hostcfg.mjs';
 
 const CANARY = /超级破甲|自检破甲|SUPERARMOR|SuperArmorWB|super-armor/i;
 
@@ -512,6 +513,37 @@ function checkBaseline(report, findings) {
   return finding('info', '与健康基线一致', `${diff.same} 项检查级别未变（基线 ${diff.baselineAt ? new Date(diff.baselineAt).toISOString() : '未知时间'}）。`);
 }
 
+
+
+function checkHostConfig() {
+  const view = hostConfigView();
+  if (!view.exists) return null;
+  const detailOf = item => `${item.id}${item.value === null ? '' : `=${item.value}`}`;
+  if (view.counts.duplicate) {
+    const items = view.items.filter(item => item.level === 'duplicate-entry' || item.level === 'duplicate-block');
+    return finding(
+      'warn',
+      `宿主配置有 ${view.counts.duplicate} 项重复生效`,
+      `${items.map(detailOf).join('，')}。${items.length ? items[0].detail : ''}文件：${view.file}`,
+    );
+  }
+  if (view.counts.drift) {
+    const items = view.items.filter(item => item.level === 'drift');
+    return finding(
+      'warn',
+      `宿主配置有 ${view.counts.drift} 项被改成插件值`,
+      `${items.map(item => `${item.id}=${item.value}（官方 ${item.expected}）`).join('，')}。`
+      + '这类值不会让宿主报错，只会让慢命令占住后续调用；'
+      + '确认要还原就敲 --hostcfg --fix --yes（先演练一次去掉 --yes，会列出要改的行号）。',
+    );
+  }
+  if (view.counts.custom) {
+    const items = view.items.filter(item => item.level === 'custom');
+    return finding('info', `宿主配置有 ${view.counts.custom} 项自设值`, `${items.map(detailOf).join('，')}。不是已知插件值，按用户自设保留。`);
+  }
+  return null;
+}
+
 export async function runDoctor() {
   const findings = [];
   const push = (code, f) => { if (f) findings.push(coded(code, f)); };
@@ -535,6 +567,7 @@ export async function runDoctor() {
     push('conflicts', checkConflicts());
     push('journal', checkJournal());
     push('host-version', checkHostVersion());
+    push('host-cfg', checkHostConfig());
     push('backups', checkBackups());
     push('port', await checkPort());
   } catch (err) {

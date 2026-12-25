@@ -1608,6 +1608,67 @@
     }
   }
 
+  async function maintHostCfg() {
+    setBusy($('maint-hostcfg'), true);
+    try {
+      const view = await api('/hostcfg');
+      const counts = view.counts || {};
+      if (!view.exists) {
+        maintOut(`宿主配置：${view.file} 不存在——宿主没装这个 profile，或用的是别的 profile。`);
+        return;
+      }
+      const lines = [`宿主配置（${view.file}）：${view.ok ? '无已知漂移' : view.summary}`];
+      for (const item of view.items || []) {
+        const mark = item.level === 'drift' || item.level.startsWith('duplicate') ? '✗' : item.level === 'custom' ? '!' : '✓';
+        const value = item.value === null || item.value === undefined ? '—' : item.value;
+        lines.push(`${mark} ${item.label}${item.key ? ` · ${item.key}` : ''} = ${value}${item.line ? `（第 ${item.line} 行）` : ''}`);
+        lines.push(`   ${item.detail}`);
+        if (item.fixable) lines.push(`   可还原：官方默认 ${item.expected}，点「还原宿主配置」先演练。`);
+      }
+      lines.push('', view.fixable ? `结论：${view.fixable} 项可还原，用户自设值一律不动。` : '结论：没有可还原项。');
+      maintOut(lines.join('\n'));
+      if (!view.ok) toast(`宿主配置：${view.summary}`, true);
+      else toast('宿主配置无漂移');
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-hostcfg'), false);
+    }
+  }
+
+  
+  async function maintHostCfgFix() {
+    setBusy($('maint-hostcfg-fix'), true);
+    try {
+      const plan = await post('/hostcfg', { apply: false });
+      const planned = plan.planned || [];
+      if (!planned.length) {
+        maintOut(plan.skipped === 'no-host-file' ? '宿主配置：没有 patch 文件，无需还原。' : '宿主配置：没有可还原项（用户自设值不改）。');
+        toast('没有可还原项');
+        return;
+      }
+      const preview = [`将改动 ${planned.length} 项（演练，未落盘）：`]
+        .concat(planned.map(item => `· 第 ${item.line} 行 ${item.id}：${item.from} → ${item.to}`));
+      preview.push('', '确认后点第二次执行：改前备份到 <patch>.sawhostcfg.bak，改后自动复核，对不上就写回。');
+      maintOut(preview.join('\n'));
+      if (!confirm(`确认把 ${planned.length} 项宿主配置还原为官方默认？原文件会先备份。`)) return;
+      const result = await post('/hostcfg', { apply: true });
+      const changed = result.changed || [];
+      maintOut([
+        `已还原 ${changed.length} 项：`,
+        ...changed.map(item => `· ${item.id}：${item.from} → ${item.to}`),
+        '',
+        `备份：${result.backup || '未生成'}`,
+        `复核：${(result.view && result.view.ok) ? '通过' : '仍有问题，请看上方「宿主配置」'}`,
+      ].join('\n'));
+      toast(`已还原 ${changed.length} 项宿主配置`);
+    } catch (error) {
+      toast(error?.message || String(error), 'error');
+    } finally {
+      setBusy($('maint-hostcfg-fix'), false);
+    }
+  }
+
   async function maintDiff() {
     setBusy($('maint-diff'), true);
     try {
@@ -2777,6 +2838,8 @@
       ['maint-skills-uninstall', maintSkillsUninstall],
       ['maint-diff', maintDiff],
       ['maint-struct', maintStruct],
+      ['maint-hostcfg', maintHostCfg],
+      ['maint-hostcfg-fix', maintHostCfgFix],
       ['maint-coverage', maintCoverage],
       ['maint-dedupe', maintDedupe],
       ['maint-probe', maintProbe],

@@ -53,10 +53,26 @@ function normalizedCodes(value) {
 
 
 
+
+
+const BAD_LEVELS = { error: 2, warn: 1, info: 0 };
+
+function normalizedBadLevel(value) {
+  if (value === true || value === 'true' || value === '') return 'any';
+  if (value === false || value === 'false' || value === undefined || value === null) return 'off';
+  const raw = String(value).trim().toLowerCase();
+  if (raw === 'any' || raw === 'all' || raw === '1') return 'any';
+  if (raw === 'off' || raw === 'none' || raw === '0') return 'off';
+  if (!Object.prototype.hasOwnProperty.call(BAD_LEVELS, raw)) throw new Error('--bad 只接受 error / warn，或单独出现表示看全部坏项');
+  return raw;
+}
+
 export function summarizeBaselineDiff(diff, opts = {}) {
   if (!diff) return null;
   const codes = normalizedCodes(opts.codes);
-  const onlyBad = opts.onlyBad === true || opts.onlyBad === 'true';
+  const badLevel = normalizedBadLevel(opts.onlyBad);
+  const onlyBad = badLevel !== 'off';
+  const floor = badLevel === 'any' ? 0 : (BAD_LEVELS[badLevel] ?? 0);
   const codeSet = codes.length ? new Set(codes) : null;
   const withHint = list => (Array.isArray(list) ? list : []).map(item => {
     const key = String(item.key || '');
@@ -70,7 +86,8 @@ export function summarizeBaselineDiff(diff, opts = {}) {
       title: String(item.title || ''),
       hint: BASELINE_FIX_HINTS[code || ''] || null,
     };
-  }).filter(item => (codeSet ? codeSet.has(String(item.code || '').toLowerCase()) : true));
+  }).filter(item => (codeSet ? codeSet.has(String(item.code || '').toLowerCase()) : true))
+    .filter(item => (floor > 0 ? (LEVEL_ORDER[item.level] ?? 0) >= floor : true));
   const added = withHint(diff.added);
   const worsened = withHint(diff.worsened);
   
@@ -110,7 +127,7 @@ export function summarizeBaselineDiff(diff, opts = {}) {
     bindingDiff: Array.isArray(diff.bindingDiff) ? diff.bindingDiff : [],
     baselineAt: diff.baselineAt || null,
     baselineVersion: diff.baselineVersion || null,
-    filter: { codes, onlyBad },
+    filter: { codes, onlyBad, badLevel },
     same: Number(diff.same) || 0,
     counts: {
       added: added.length,
