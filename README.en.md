@@ -49,6 +49,8 @@ Zero third-party runtime dependencies, single-file exe, double-click to run,
 All versions: [Releases](https://github.com/superarmor998/AgentArmorBreak/releases).
 Verify with `certutil -hashfile AgentArmorBreak-v1.45.4.exe SHA256`.
 
+📖 **Illustrated user guide V1.0 (Simplified Chinese)**: [PDF](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.4/AgentArmorBreak-v1.45.4-Manual-zh-CN.pdf) · [Word (editable)](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.4/AgentArmorBreak-v1.45.4-Manual-zh-CN.docx) — 38 pages, 15 UI figures; covers startup and terms confirmation, the navigator, Agent consoles, advanced maintenance, the toolbox, workflows, FAQ and a CLI appendix.
+
 ## 📑 Contents
 
 - [Supported targets](#-supported-targets)

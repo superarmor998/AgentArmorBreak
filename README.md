@@ -43,6 +43,8 @@
 全部版本见 [Releases](https://github.com/superarmor998/AgentArmorBreak/releases)。
 校验：`certutil -hashfile AgentArmorBreak-v1.45.4.exe SHA256`。
 
+📖 **图文操作说明 V1.0（简体中文）**：[PDF 阅读版](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.4/AgentArmorBreak-v1.45.4-Manual-zh-CN.pdf) · [Word 可编辑版](https://github.com/superarmor998/AgentArmorBreak/releases/download/v1.45.4/AgentArmorBreak-v1.45.4-Manual-zh-CN.docx) — 38 页、15 张界面图，覆盖启动与条款确认、导航首页、Agent 控制台、高级维护中心、作业工具箱、典型场景、FAQ 与命令行附录。
+
 > **从旧版升级**：v1.7.0 及更早叫 `WorkBuddy Prompt Suite`，状态目录是
 > `%LOCALAPPDATA%\WorkBuddy-Prompt-Suite`。本版首次启动会把整个目录 rename 成
 > `%LOCALAPPDATA%\AgentArmorBreak`，护照、账本、备份、机器绑定全部保留，不需要重装或重新注入。
