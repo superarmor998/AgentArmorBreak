@@ -13,6 +13,7 @@ import path from 'node:path';
 import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, WBPS_BLOCK_RE, targetById } from './targets.mjs';
 import { resolveTargetFile } from './injector.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 
 
 
@@ -200,7 +201,7 @@ export function fitText(text, limit) {
   };
 }
 
-export function fitContent(targetId = 'dsh', opts = {}) {
+function fitContentUnlocked(targetId = 'dsh', opts = {}) {
   const report = budgetReport(targetId);
   const limit = opts.limit ?? report.limit;
   const widest = report.rows
@@ -223,4 +224,8 @@ export function fitContent(targetId = 'dsh', opts = {}) {
     ...fitted,
     text: opts.includeText ? fitted.text : undefined,
   };
+}
+
+export function fitContent(targetId = 'dsh', opts = {}) {
+  return withMaintenanceLock('budget-fit', () => fitContentUnlocked(targetId, opts));
 }
