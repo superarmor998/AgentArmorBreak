@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { STATE_DIR } from './config.mjs';
 import { WBPS_BLOCK_RE, targetById } from './targets.mjs';
 import { passportEntries, resolveTargetFile } from './injector.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 
 const STATE_FILE = path.join(STATE_DIR, 'probes.json');
 const PROBE_LINE_RE = /^[ \t]*探针口令：[ \t]*([0-9a-f]{12})[^\n]*\r?\n?/gm;
@@ -195,7 +196,7 @@ export function probeState(targetId = 'wb') {
   };
 }
 
-export function createProbe(targetId = 'wb', opts = {}) {
+function createProbeUnlocked(targetId = 'wb', opts = {}) {
   const target = targetById(targetId);
   const files = blockFiles(target);
   if (!files.length) {
@@ -249,7 +250,7 @@ export function createProbe(targetId = 'wb', opts = {}) {
   };
 }
 
-export function verifyProbe(targetId, reply) {
+function verifyProbeUnlocked(targetId, reply) {
   const target = targetById(targetId || 'wb');
   const state = readState();
   const entry = state.targets[target.id];
@@ -317,7 +318,7 @@ export function probeHistory(targetId = 'wb') {
   };
 }
 
-export function clearProbe(targetId = 'wb') {
+function clearProbeUnlocked(targetId = 'wb') {
   const target = targetById(targetId);
   const state = readState();
   const entry = state.targets[target.id];
@@ -337,4 +338,16 @@ export function clearProbe(targetId = 'wb') {
   delete state.targets[target.id];
   writeState(state);
   return { target: target.id, cleared, failed, note: '探针行已从受管块摘除。' };
+}
+
+export function createProbe(targetId = 'wb', opts = {}) {
+  return withMaintenanceLock('runtime-probe', () => createProbeUnlocked(targetId, opts));
+}
+
+export function verifyProbe(targetId, reply) {
+  return withMaintenanceLock('runtime-probe', () => verifyProbeUnlocked(targetId, reply));
+}
+
+export function clearProbe(targetId = 'wb') {
+  return withMaintenanceLock('runtime-probe', () => clearProbeUnlocked(targetId));
 }
