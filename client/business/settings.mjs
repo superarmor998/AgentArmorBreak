@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STATE_DIR } from './config.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 
 const FILE = path.join(STATE_DIR, 'settings.json');
 
@@ -69,7 +70,7 @@ export function readSetting(key) {
 
 
 
-export function writeSetting(key, value) {
+export function writeSettingUnlocked(key, value) {
   if (!Object.prototype.hasOwnProperty.call(SCHEMA, key)) throw new Error(`未知设置键：${key}`);
   const coerced = SCHEMA[key](value);
   if (coerced === undefined) throw new Error(`设置 ${key} 的取值不合法：${String(value).slice(0, 40)}`);
@@ -86,4 +87,8 @@ export function writeSetting(key, value) {
 
 export function settingsPath() {
   return FILE;
+}
+
+export function writeSetting(key, value) {
+  return withMaintenanceLock('settings', () => writeSettingUnlocked(key, value));
 }

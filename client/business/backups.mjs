@@ -10,7 +10,8 @@ import crypto from 'node:crypto';
 import { STATE_DIR } from './config.mjs';
 import { TARGET_IDS, targetById } from './targets.mjs';
 import { passportState } from './injector.mjs';
-import { readSetting, writeSetting } from './settings.mjs';
+import { readSetting, writeSettingUnlocked } from './settings.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 import { parseSinceWindow } from './timewindow.mjs';
 
 const ROOT = path.join(STATE_DIR, 'backups');
@@ -167,13 +168,17 @@ export function backupQuotaBytes(value) {
 }
 
 
-export function setBackupQuota(mb) {
+function setBackupQuotaUnlocked(mb) {
   if (mb === null || mb === undefined || mb === '') {
-    writeSetting('backupQuotaMb', null);
+    writeSettingUnlocked('backupQuotaMb', null);
   } else {
-    writeSetting('backupQuotaMb', mb);
+    writeSettingUnlocked('backupQuotaMb', mb);
   }
   return backupQuota();
+}
+
+export function setBackupQuota(mb) {
+  return withMaintenanceLock('settings', () => setBackupQuotaUnlocked(mb));
 }
 
 function walk(dir, base = dir, out = []) {

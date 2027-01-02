@@ -16,7 +16,8 @@ import path from 'node:path';
 import { STATE_DIR, WORKBUDDY_HOME } from './config.mjs';
 import { TARGET_IDS, targetById, dshPaths } from './targets.mjs';
 import { readAsarPackage } from './asar.mjs';
-import { readSetting, writeSetting } from './settings.mjs';
+import { readSetting, writeSettingUnlocked } from './settings.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 
 const HISTORY_FILE = path.join(STATE_DIR, 'host-versions.json');
 const HISTORY_MAX = 60;
@@ -88,7 +89,7 @@ function readAcks() {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-export function ackHostVersion(spec) {
+function ackHostVersionUnlocked(spec) {
   const raw = String(spec == null ? '' : spec).trim();
   const m = /^([a-z0-9]+)@(.+)$/i.exec(raw);
   if (!m) throw new Error('放行写法为 <目标>@<版本>，例如 wb@5.14.0');
@@ -100,13 +101,21 @@ export function ackHostVersion(spec) {
   const key = `${target}@${version}`;
   const at = new Date().toISOString();
   acks[key] = at;
-  const written = writeSetting('hostAck', acks);
+  const written = writeSettingUnlocked('hostAck', acks);
   return { key, target, version, at, acks: written.settings.hostAck || {} };
 }
 
-export function resetHostAck() {
-  writeSetting('hostAck', null);
+function resetHostAckUnlocked() {
+  writeSettingUnlocked('hostAck', null);
   return { cleared: true, acks: {} };
+}
+
+export function ackHostVersion(spec) {
+  return withMaintenanceLock('settings', () => ackHostVersionUnlocked(spec));
+}
+
+export function resetHostAck() {
+  return withMaintenanceLock('settings', () => resetHostAckUnlocked());
 }
 
 export function hostAckList() {
