@@ -12,7 +12,7 @@ export const PRODUCT_TITLE = 'AgentArmorBreak';
 
 
 
-const SOURCE_VERSION = '1.46.44';
+const SOURCE_VERSION = '1.46.45';
 function injectedVersion() {
   
   if (typeof __SAW_VERSION__ !== 'undefined') return __SAW_VERSION__;

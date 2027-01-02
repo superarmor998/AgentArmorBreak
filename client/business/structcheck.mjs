@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { STATE_DIR } from './config.mjs';
+import { withMaintenanceLock } from './maintenance-lock.mjs';
 
 const WBPS_BEGIN = '[[wbps:begin]]';
 const WBPS_END = '[[wbps:end]]';
@@ -440,7 +441,7 @@ function readHistoryFile() {
   }
 }
 
-export function recordStructCheck(report, scope = 'target') {
+function recordStructCheckUnlocked(report, scope = 'target') {
   const history = readHistoryFile();
   const files = Array.isArray(report.files) ? report.files : [];
   const entry = {
@@ -468,6 +469,10 @@ export function recordStructCheck(report, scope = 'target') {
     return { recorded: false, entry, items };
   }
   return { recorded: true, entry, items };
+}
+
+export function recordStructCheck(report, scope = 'target') {
+  return withMaintenanceLock('structcheck-history', () => recordStructCheckUnlocked(report, scope));
 }
 
 export function structCheckHistory(limit = 20) {
