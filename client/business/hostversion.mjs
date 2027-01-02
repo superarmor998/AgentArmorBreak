@@ -326,7 +326,7 @@ export function hostVersionAll({ record = true } = {}) {
 }
 
 
-export function recordHostVersions(results) {
+function recordHostVersionsUnlocked(results) {
   const history = readHistory();
   const stamp = new Date().toISOString();
   const previousOf = new Map();
@@ -368,6 +368,10 @@ export function recordHostVersions(results) {
   const items = [...fresh, ...history.items].slice(0, HISTORY_MAX);
   const written = writeHistory({ schema: 'saw-host-versions/1', at: stamp, items });
   return { recorded: written, stale: stale.filter(item => item.afterInjection) };
+}
+
+export function recordHostVersions(results) {
+  return withMaintenanceLock('host-version-history', () => recordHostVersionsUnlocked(results));
 }
 
 export function hostVersionHistory(limit = 20) {
